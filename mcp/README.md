@@ -45,14 +45,14 @@ Set `PRISM_MCP_READ_ONLY=true` to leave out the four tools that change data.
 
 ## 1. Make an API key
 
-Use a dedicated PRISM user for Claude so its access is something you chose on
-purpose: in **Settings › People & access › Users**, create a local user (for
-example "Claude") with a role that has only what you want it to do, such as a
-technician role scoped to the companies it should see. Sign in as that user,
-then create a key under **Settings › People & access › API keys**. The key is
-shown once; give it an expiry date.
+An administrator creates one under **Settings › People & access › API keys**.
+Give it **Read** on tickets, contacts, companies, assets, projects and the
+knowledge base (search needs all six), and **Change** on tickets if Claude may
+update them. The API key is shown once.
 
-Using your own key also works; Claude then acts as you.
+Claude acts as the administrator who created the API key, within those limits.
+To have each person's own permissions apply, use the connector on claude.ai
+instead (**Settings › Claude**).
 
 ## 2. Install
 

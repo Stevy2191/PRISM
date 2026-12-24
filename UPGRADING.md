@@ -10,6 +10,11 @@ backend start.
 
 ## Unreleased
 
+**API keys have limits.** Only administrators create them now, and each new one
+says what it can read or change, ends after at most a year, and can be tied to
+IP addresses. Existing API keys keep working with all their owner's
+permissions; Settings › People & access › API keys lists them to replace.
+
 **The sign-in page has a new background:** a split-flap board of made-up
 tickets, with your app name and tagline along the bottom. An uploaded logo
 shows in the sign-in card. The *Bullet points* setting under Your company is

@@ -68,7 +68,8 @@ describe('authorize', () => {
     const clientId = await register();
     const id = consentId(await authorize(authorizeParams(clientId, pkce())));
     expect((await request(app()).get(`/api/v1/oauth/requests/${id}`)).status).toBe(401);
-    const { key } = (await tech.agent.post('/api/v1/apikeys').send({ name: 'k' })).body;
+    const admin = await createUserAndLogin({ username: 'ana', legacyRole: 'admin', roleName: ROLE.ADMIN });
+    const { key } = (await admin.agent.post('/api/v1/apikeys').send({ name: 'k', days: 30, scopes: { tickets: 'read' } })).body;
     expect((await request(app()).get(`/api/v1/oauth/requests/${id}`).set('X-API-Key', key)).status).toBe(403);
     expect((await request(app()).post(`/api/v1/oauth/requests/${id}/decision`).set('X-API-Key', key).send({ allow: true })).status).toBe(403);
     expect((await tech.agent.get('/api/v1/oauth/requests/nope')).status).toBe(404);
