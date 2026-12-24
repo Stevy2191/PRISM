@@ -15,8 +15,8 @@ services:
     environment:
       MARIADB_DATABASE: ${DB_NAME:-prism}
       MARIADB_USER: ${DB_USER:-prism}
-      MARIADB_PASSWORD: ${DB_PASSWORD:-changeme}
-      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:-rootchangeme}
+      MARIADB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD in .env. See UPGRADING.md, Database passwords.}
+      MARIADB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD in .env. See UPGRADING.md, Database passwords.}
     volumes:
       - mariadb_data:/var/lib/mysql
     ports:

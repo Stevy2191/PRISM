@@ -18,6 +18,9 @@ if [ "$(id -u)" = "0" ]; then
   exec su-exec node "$0" "$@"
 fi
 
+# Settings problems are reported before anything touches the database.
+node -e "require('./src/config/validateEnv').validateEnv()"
+
 echo "[entrypoint] running database migrations..."
 
 attempt=0

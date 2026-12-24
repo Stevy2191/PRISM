@@ -61,7 +61,8 @@ fi
 if [[ -n "$COMPOSE" ]]; then
   echo -e "${CYAN}${BOLD}==>${RESET} Stopping containers and removing volumes..."
   cd "$SCRIPT_DIR"
-  $COMPOSE down --volumes --remove-orphans 2>&1 || true
+  # The database passwords only have to be set for Compose to read its file.
+  DB_PASSWORD=unused DB_ROOT_PASSWORD=unused $COMPOSE down --volumes --remove-orphans 2>&1 || true
   echo -e "${GREEN}${BOLD}  ✓${RESET} Containers and volumes removed."
   echo ""
 fi

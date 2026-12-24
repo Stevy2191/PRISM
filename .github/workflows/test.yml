@@ -51,6 +51,9 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      - name: Check setup.sh
+        run: scripts/test-setup.sh
+
       - name: Set up Node
         uses: actions/setup-node@v4
         with:

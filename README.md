@@ -140,7 +140,7 @@ cd PRISM
 3. Asks what host port to serve PRISM on (default **8080** — change it if 8080 is in use).
 4. Asks whether you use Active Directory / LDAP — completely optional, safe to skip.
 5. Generates secure random values for all database credentials and the session secret.
-6. Writes the `.env` file automatically.
+6. Writes the `.env` file automatically, readable only by you.
 7. Asks how people will reach PRISM: through **your own HTTPS reverse proxy**
    (you give its address, e.g. `https://helpdesk.example.com`), **HTTPS with a
    test certificate** (see below), or **plain HTTP** on your network (a quick
@@ -246,11 +246,13 @@ If you prefer to configure things yourself instead of running `setup.sh`:
 
 ```bash
 cp .env.example .env
+chmod 600 .env           # it holds passwords
 # Edit .env and set, at minimum:
 #   SESSION_SECRET           openssl rand -hex 32   (required)
 #   ENCRYPTION_KEY           openssl rand -hex 32   (recommended)
-#   DB_PASSWORD              a real password
-#   BOOTSTRAP_LOCAL_PASSWORD the first admin's password
+#   DB_PASSWORD              openssl rand -hex 32   (required)
+#   DB_ROOT_PASSWORD         openssl rand -hex 32   (required)
+#   BOOTSTRAP_LOCAL_PASSWORD the first admin's password; remove it after signing in
 #   APP_PORT                 host port, default 8080
 #   LDAP_*                   only if you use Active Directory
 docker compose pull
@@ -260,7 +262,8 @@ docker compose up -d
 PRISM **refuses to start** if `SESSION_SECRET` is missing, left as a
 placeholder, or shorter than 32 characters — it signs session cookies and
 derives the key that encrypts stored credentials. The same applies to
-placeholder values left in `DB_PASSWORD` or `BOOTSTRAP_LOCAL_PASSWORD`.
+`DB_PASSWORD` and `DB_ROOT_PASSWORD`, and to a placeholder left in
+`BOOTSTRAP_LOCAL_PASSWORD`.
 Startup lists every problem it finds at once. See [UPGRADING.md](UPGRADING.md)
 if you are upgrading an existing install.
 

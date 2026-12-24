@@ -58,6 +58,32 @@ new MSI). Older agents still send tickets, but can't ask for a code.
 **Database:** migration 123 (who is confirmed on each computer, and the
 codes, stored only as keyed hashes).
 
+**Server settings.** `setup.sh` keeps `.env` readable only by its owner, and
+removes the first administrator's password from it once PRISM is running. On an
+existing install, run `chmod 600 .env`, and delete the value of
+`BOOTSTRAP_LOCAL_PASSWORD` if you can already sign in.
+
+**Database passwords.** PRISM no longer starts with `DB_PASSWORD` or
+`DB_ROOT_PASSWORD` missing or left at a sample value (`changeme`,
+`rootchangeme`). An `.env` made by `setup.sh` already has its own, so there is
+nothing to do. If you wrote `.env` by hand, change them **before** updating,
+while PRISM is running. Run `openssl rand -hex 32` twice for the two new
+passwords, then use them here (the old root password is `rootchangeme` if `.env`
+never set one, and `prism` is your `DB_USER`):
+
+```bash
+docker compose exec mariadb mariadb -uroot -p'OLD-ROOT-PASSWORD' -e "
+  ALTER USER 'prism'@'%' IDENTIFIED BY 'NEW-PASSWORD';
+  ALTER USER 'root'@'localhost' IDENTIFIED BY 'NEW-ROOT-PASSWORD';
+  ALTER USER 'root'@'%' IDENTIFIED BY 'NEW-ROOT-PASSWORD';"
+```
+
+Put the same two in `.env` as `DB_PASSWORD` and `DB_ROOT_PASSWORD`, then run
+`docker compose up -d`. Changing only `.env` isn't enough: the database keeps
+the password it was made with. If you already updated and Compose stops with
+"Set DB_PASSWORD in .env", put the old values in `.env` (`changeme`,
+`rootchangeme`), run `docker compose up -d mariadb`, then do the steps above.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

@@ -48,10 +48,26 @@ function collectProblems(env) {
     );
   }
 
-  if (isPlaceholder(env.DB_PASSWORD)) {
+  if (!env.DB_PASSWORD || !String(env.DB_PASSWORD).trim()) {
+    problems.push(
+      'DB_PASSWORD is not set.\n' +
+      '    Set the database password in .env. On an existing install, first\n' +
+      '    change it in the database: see "Database passwords" in UPGRADING.md.'
+    );
+  } else if (isPlaceholder(env.DB_PASSWORD)) {
     problems.push(
       `DB_PASSWORD is still the placeholder "${env.DB_PASSWORD}".\n` +
-      '    Set a real database password in .env (and in your database server).'
+      '    Change it in the database and in .env: see "Database passwords" in\n' +
+      '    UPGRADING.md.'
+    );
+  }
+
+  // Only the bundled database uses it, so an install without one may leave it out.
+  if (isPlaceholder(env.DB_ROOT_PASSWORD)) {
+    problems.push(
+      `DB_ROOT_PASSWORD is still the placeholder "${env.DB_ROOT_PASSWORD}".\n` +
+      '    Change it in the database and in .env: see "Database passwords" in\n' +
+      '    UPGRADING.md.'
     );
   }
 
