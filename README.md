@@ -430,7 +430,12 @@ PRISM federates with any identity provider speaking **OpenID Connect** or
 4. Enable the provider. A button appears on the login page.
 
 > Callback URLs are built from `PUBLIC_APP_URL`. Set it, or the URLs PRISM
-> shows (and sends to the IdP) will point at localhost.
+> shows (and sends to the IdP) will point at localhost. People who open PRISM at
+> another address are moved to this one when they start signing in.
+
+A sign-in ends only in the browser that started it, and each answer from the
+provider works once. A SAML answer must name the request it belongs to
+(`InResponseTo`), as Entra ID, AD FS, Okta and Google do.
 
 ### How accounts are matched
 

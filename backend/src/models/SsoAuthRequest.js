@@ -1,10 +1,9 @@
 const { DataTypes, Model } = require('sequelize');
 
-// One in-flight SSO login. Held server-side rather than in the session
-// because SAML's HTTP-POST binding returns a cross-site POST, which the
-// browser will not accompany with a sameSite=lax cookie. Rows are single-use
-// (consumedAt) and expiring, which also gives OIDC replay protection through
-// the same path.
+// One in-flight SSO login. Rows are single-use (consumedAt) and expiring. The
+// browser that started it has the state in its session (ssoController); the
+// row holds the rest, because SAML's answer is a cross-site POST, which the
+// browser sends without the session cookie.
 module.exports = (sequelize) => {
   class SsoAuthRequest extends Model {
     isUsable(now = new Date()) {
@@ -21,6 +20,8 @@ module.exports = (sequelize) => {
       codeVerifier: { type: DataTypes.STRING(255), allowNull: true },
       returnTo: { type: DataTypes.STRING(500), allowNull: true },
       expiresAt: { type: DataTypes.DATE, allowNull: false },
+      // SAML: who signed in, until their browser comes back for the session.
+      userId: { type: DataTypes.INTEGER, allowNull: true },
       consumedAt: { type: DataTypes.DATE, allowNull: true },
     },
     { sequelize, modelName: 'SsoAuthRequest', tableName: 'SsoAuthRequests', timestamps: true }

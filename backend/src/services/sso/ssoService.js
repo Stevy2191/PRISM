@@ -23,6 +23,7 @@ const AUTH_REQUEST_TTL_MS = 10 * 60 * 1000;
 // ---------------------------------------------------------------------------
 
 async function createAuthRequest({ provider, state, nonce, codeVerifier, returnTo }) {
+  await pruneAuthRequests();
   return SsoAuthRequest.create({
     state,
     providerId: provider.id,
@@ -54,6 +55,16 @@ async function consumeAuthRequest(state, providerId) {
     throw new ApiError(400, 'Invalid or expired login request', 'SSO_INVALID_STATE');
   }
 
+  return request;
+}
+
+// Hands over a verified SAML sign-in once: the row goes with it.
+async function takeSignedIn(state, providerId) {
+  const request = await SsoAuthRequest.findOne({ where: { state, providerId, userId: { [Op.ne]: null } } });
+  const fresh = request && request.expiresAt > new Date();
+  if (!fresh || !(await SsoAuthRequest.destroy({ where: { id: request.id } }))) {
+    throw new ApiError(400, 'Invalid or expired login request', 'SSO_INVALID_STATE');
+  }
   return request;
 }
 
@@ -285,6 +296,7 @@ async function getEnabledProviderBySlug(slug) {
 module.exports = {
   createAuthRequest,
   consumeAuthRequest,
+  takeSignedIn,
   pruneAuthRequests,
   safeReturnTo,
   resolveIdentity,

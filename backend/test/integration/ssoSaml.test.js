@@ -1,3 +1,4 @@
+const crypto = require('crypto');
 const request = require('supertest');
 const {
   getApp, resetData, closeDb, ROLE, roleIdByName,
@@ -48,6 +49,9 @@ async function beginLogin(agent = request.agent(app())) {
   return { agent, relayState, started };
 }
 
+// The request's own id, as the identity provider reads it.
+const requestId = (relayState) => `_${crypto.createHash('sha256').update(relayState).digest('hex')}`;
+
 function assertionFor(relayState, overrides = {}) {
   return idp.buildResponse({
     subject: 'saml-user-1',
@@ -56,16 +60,20 @@ function assertionFor(relayState, overrides = {}) {
     groups: [],
     audience: 'prism-test-sp',
     destination: acsUrl,
-    inResponseTo: relayState,
+    inResponseTo: requestId(relayState),
     ...overrides,
   });
 }
 
+// The provider's message arrives without cookies, as in a real browser.
+const sendMessage = (SAMLResponse, RelayState) => request(app())
+  .post(`/api/v1/sso/${provider.slug}/acs`).type('form').send({ SAMLResponse, RelayState });
+const pathOf = (location) => { const url = new URL(location); return `${url.pathname}${url.search}`; };
+
+// The message, then the browser going on to where it is sent.
 async function postAssertion(agent, relayState, overrides) {
-  return agent
-    .post(`/api/v1/sso/${provider.slug}/acs`)
-    .type('form')
-    .send({ SAMLResponse: assertionFor(relayState, overrides), RelayState: relayState });
+  const res = await sendMessage(assertionFor(relayState, overrides), relayState);
+  return res.status === 303 ? agent.get(pathOf(res.headers.location)) : res;
 }
 
 describe('SAML login', () => {
@@ -164,6 +172,56 @@ describe('SAML login', () => {
     const res = await postAssertion(agent, relayState);
     expect(res.headers.location).toMatch(/ssoError=/);
     expect(await User.count({ where: { isLocalAccount: false } })).toBe(0);
+  });
+});
+
+describe('one browser, one use', () => {
+  it('does not sign in a browser that did not start it', async () => {
+    const { agent, relayState } = await beginLogin();
+    const res = await sendMessage(assertionFor(relayState), relayState);
+    expect(res.status).toBe(303);
+    expect(res.headers['set-cookie']).toBeUndefined();
+
+    const other = request.agent(app());
+    const refused = await other.get(pathOf(res.headers.location));
+    expect(refused.headers.location).toMatch(/ssoError=/);
+    expect((await other.get('/api/v1/auth/me')).status).toBe(401);
+
+    // Still there for the browser that did, once.
+    expect((await agent.get(pathOf(res.headers.location))).headers.location).toMatch(/\/dashboard$/);
+    expect((await agent.get(pathOf(res.headers.location))).headers.location).toMatch(/ssoError=/);
+  });
+
+  it('refuses a message again, on a new sign-in', async () => {
+    const first = await beginLogin();
+    const message = assertionFor(first.relayState);
+    await sendMessage(message, first.relayState);
+    const second = await beginLogin();
+    const res = await sendMessage(message, second.relayState);
+    expect(res.headers.location).toMatch(/ssoError=/);
+  });
+
+  it('reads which request it answers from the signed part, and needs it there', async () => {
+    const first = await beginLogin();
+    const second = await beginLogin();
+    const edit = (message, change) => Buffer.from(change(Buffer.from(message, 'base64').toString())).toString('base64');
+    const reused = edit(assertionFor(first.relayState), (xml) => xml.replace(requestId(first.relayState), requestId(second.relayState)));
+    expect((await sendMessage(reused, second.relayState)).headers.location).toMatch(/ssoError=/);
+
+    const third = await beginLogin();
+    const unnamed = idp.buildResponse({
+      subject: 'saml-user-1', audience: 'prism-test-sp', destination: acsUrl, inResponseTo: null,
+    });
+    const claimed = edit(unnamed, (xml) => xml.replace('<samlp:Response ', `<samlp:Response InResponseTo="${requestId(third.relayState)}" `));
+    expect((await sendMessage(claimed, third.relayState)).headers.location).toMatch(/ssoError=/);
+    expect(await User.count({ where: { isLocalAccount: false } })).toBe(0);
+  });
+
+  it('refuses someone deactivated in between', async () => {
+    const { agent, relayState } = await beginLogin();
+    const res = await sendMessage(assertionFor(relayState), relayState);
+    await User.update({ isActive: false }, { where: { isLocalAccount: false } });
+    expect((await agent.get(pathOf(res.headers.location))).headers.location).toMatch(/ssoError=/);
   });
 });
 
