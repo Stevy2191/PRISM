@@ -93,8 +93,8 @@ const globalLimiter = rateLimit({
 });
 
 
-// POST /apikeys — an API key is a long-lived bearer credential carrying the
-// full permission set of the user who minted it, so creation is deliberately
+// POST /apikeys — an API key is a long-lived bearer credential with the
+// access its maker gave it, so creation is deliberately
 // slow: 10 per hour per user. Also blunts a compromised session being used to
 // mint a persistent foothold.
 const apiKeyCreateStore = new MemoryStore();

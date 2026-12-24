@@ -53,6 +53,17 @@ module.exports = (sequelize) => {
         type: DataTypes.DATE,
         allowNull: true,
       },
+      // { area: 'read' | 'change' } (services/apiKeyScopes). Null: made before
+      // keys had limits, and does all its owner can.
+      scopes: {
+        type: DataTypes.JSON,
+        allowNull: true,
+      },
+      // IP addresses and ranges it works from. Null: anywhere.
+      allowedIps: {
+        type: DataTypes.JSON,
+        allowNull: true,
+      },
     },
     {
       sequelize,

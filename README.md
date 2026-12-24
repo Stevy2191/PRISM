@@ -588,8 +588,19 @@ docker compose pull
 ## API keys and the API
 
 Scripts and tools authenticate with an `X-API-Key` header instead of a session
-cookie. Create a key under **Settings › People & access › API keys**; it is
-shown **once** and stored hashed. Revoke it from the same page.
+cookie. An administrator creates one under **Settings › People & access › API
+keys** and chooses:
+
+- **What it can do:** None, Read or Change for each area (tickets, contacts,
+  companies, assets, projects, knowledge base, time, reports). It never does
+  more than its owner can.
+- **When it ends:** 30 days, 90 days or 1 year. The same page sets the longest
+  time allowed.
+- **Where it works from** (optional): IP addresses or ranges, such as
+  `10.0.5.0/24`.
+
+It is shown **once** and stored hashed. Revoke it from the same page. No API key
+reaches users, settings, sign-in, money, agent install keys or stored secrets.
 
 ```bash
 curl -H "X-API-Key: prism_xxxxxxxx..." https://your-host/api/v1/tickets
@@ -603,7 +614,14 @@ knowledge base, reports and settings. Responses are JSON; errors look like:
 { "error": true, "message": "Ticket not found", "code": "NOT_FOUND" }
 ```
 
-A key acts with its owner's permissions.
+An API key that isn't allowed to do something gets a 403 with the code
+`API_KEY_SCOPE`, or `API_KEY_ADDRESS` from the wrong address. Global search needs
+Read on tickets, contacts, companies, assets, projects and the knowledge base.
+API keys from before these limits still do all their owner can; the page asks
+to replace them.
+
+For developers: `services/apiKeyScopes` lists what each area covers. A route
+that isn't listed there is closed to API keys.
 
 ### Claude (MCP)
 

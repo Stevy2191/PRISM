@@ -60,7 +60,7 @@ it('L1: the general settings don\'t return sign-in and mail settings', async () 
 
 it('L2/L3: an administrator can\'t revoke an Owner\'s API key or change their preferences', async () => {
   const sa = await makeSysadmin();
-  const { apiKey } = expectOk(await w.admin.agent.post(`${API}/apikeys`).send({ name: 'Owner integration' }), 201);
+  const { apiKey } = expectOk(await w.admin.agent.post(`${API}/apikeys`).send({ name: 'Owner integration', days: 30, scopes: { tickets: 'read' } }), 201);
   expect((await sa.agent.delete(`${API}/apikeys/${apiKey.id}`)).body).toEqual(ownerOnly('Changing an administrator\'s account'));
   expect((await sa.agent.patch(`${API}/users/${w.admin.user.id}/preferences`).send({ timerMode: 'automatic' })).body)
     .toEqual(ownerOnly('Changing an administrator\'s account'));
