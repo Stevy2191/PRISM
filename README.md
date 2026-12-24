@@ -116,9 +116,10 @@ To change someone's password, username or email address, you need at least the
 access they have. An administrator's account can only be changed by an Owner.
 Only an administrator can change their own department.
 
-> Directory (AD) and single sign-on users are created on first sign-in **with
-> no permissions** until an administrator assigns a role (or an SSO group
-> mapping does).
+> Only the people and groups you choose can sign in with Active Directory; see
+> [below](#who-can-sign-in-with-active-directory). Single sign-on users are
+> created on first sign-in **with no permissions** until an administrator
+> assigns a role (or a group mapping does). Until then they can't open anything.
 
 ---
 
@@ -514,6 +515,32 @@ certificate themselves (Active Directory Certificate Services). Then:
 
 You can review the effective (non-secret) LDAP configuration, and sync contacts
 from the directory, under **Settings › Sign-in & email › Directory**.
+
+### Who can sign in with Active Directory
+
+Choose them under **Settings › Sign-in & email › Directory** (Owners only):
+
+- **A person** gets the role and department you pick, and can sign in at once.
+- **A group** lets its members ask. At their first sign-in they see *Waiting for
+  approval*, and administrators are notified. Approve them, with a role and
+  department, under **Settings › People & access › Users**; they get an email
+  if outgoing email is set up. Groups inside the group count too.
+
+Nobody else can sign in as staff. PRISM asks Active Directory at every sign-in,
+so someone who leaves the group can't sign in again. Removing a person or group
+from the list also signs out everyone it leaves out, and ends their API keys and
+Claude connections. Someone you declined stays out until you add them as a
+person.
+
+Until you add the first person or group, people who already have an account can
+still sign in and nobody new can. A user's primary group (normally *Domain
+Users*) can't be used here, because Active Directory doesn't list it as a
+membership.
+
+For developers: `services/directoryAccess.js` holds the rules and
+`config/ldap.js` the searches. People and groups are remembered by their
+`objectGUID`, so renames and moves change nothing. Tests run against a small
+LDAP server, `test/integration/fakeDirectory.js`.
 
 ### Confirm people by their Windows sign-in
 

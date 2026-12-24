@@ -15,7 +15,7 @@ module.exports = (sequelize) => {
         allowNull: false,
       },
       type: {
-        type: DataTypes.ENUM('reply', 'assigned', 'overdue', 'comment', 'due_soon', 'status_change', 'watcher_update', 'workflow', 'sla_warning', 'sla_breached', 'new_in_queue', 'recurring_paused', 'virus_blocked', 'scanner_unavailable', 'task_unblocked', 'task_added', 'budget_warning', 'budget_reached', 'stock_low', 'timesheet_due', 'timesheet_submitted', 'timesheet_rejected', 'email_failed', 'backup_failed'),
+        type: DataTypes.ENUM('reply', 'assigned', 'overdue', 'comment', 'due_soon', 'status_change', 'watcher_update', 'workflow', 'sla_warning', 'sla_breached', 'new_in_queue', 'recurring_paused', 'virus_blocked', 'scanner_unavailable', 'task_unblocked', 'task_added', 'budget_warning', 'budget_reached', 'stock_low', 'timesheet_due', 'timesheet_submitted', 'timesheet_rejected', 'email_failed', 'backup_failed', 'account_waiting'),
         allowNull: false,
       },
       message: {

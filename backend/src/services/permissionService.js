@@ -146,6 +146,13 @@ async function hasPermission(userId, permissionKey) {
   return !!permissions[permissionKey];
 }
 
+// Whether the account has been given anything at all. Someone without a role
+// (a first single sign-on, say) can sign in but opens nothing.
+async function hasAnyAccess(user) {
+  if (user.role === 'admin') return true;
+  return Object.values(await resolveUserPermissions(user.id)).some(Boolean);
+}
+
 // Any of the given keys being granted satisfies the check (used for
 // "requires X minimum" routes where X is the lowest of several tiers).
 // Every active user holding one permission, worked out in a handful of
@@ -493,6 +500,7 @@ module.exports = {
   departmentsFor,
   contactDepartments,
   hasPermission,
+  hasAnyAccess,
   hasAnyPermission,
   getUserTicketScope,
   getUserProjectScope,

@@ -96,6 +96,13 @@ router.post('/portal-microsoft/test', ownerSettings, m365Ctrl.testApp);
 router.get('/ldap', ownerSettings, ldapCtrl.get);
 router.patch('/ldap', ownerSettings, ldapCtrl.update);
 router.post('/ldap/test', ownerSettings, ldapCtrl.test);
+// Who can sign in with Active Directory.
+const directoryCtrl = require('../controllers/directoryAccessController');
+router.get('/directory-access', ownerSettings, directoryCtrl.get);
+router.get('/directory-access/group-sizes', ownerSettings, directoryCtrl.groupSizes);
+router.get('/directory-access/search', ownerSettings, directoryCtrl.search);
+router.post('/directory-access', ownerSettings, directoryCtrl.add);
+router.delete('/directory-access/:id', ownerSettings, directoryCtrl.remove);
 // Confirming people on their computers by their Windows sign-in.
 const windowsCtrl = require('../controllers/windowsSignInController');
 router.get('/windows-sign-in', ownerSettings, windowsCtrl.get);

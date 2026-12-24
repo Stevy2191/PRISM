@@ -2,7 +2,7 @@
 // sits behind the `authenticate` (+ forced-password-change) guard.
 const express = require('express');
 const { authenticate } = require('../middleware/auth');
-const { blockUntilPasswordChanged } = require('../middleware/role');
+const { blockUntilPasswordChanged, requireAccess } = require('../middleware/role');
 const { globalLimiter } = require('../middleware/rateLimit');
 
 const authRoutes = require('./auth');
@@ -100,8 +100,9 @@ router.use('/oauth', oauthRoutes);
 router.use('/settings', settingsRoutes);
 
 // Protected routes. `guard` = authenticated AND (for local accounts) not pending a
-// forced password change AND under the generous per-user request-rate backstop.
-const guard = [authenticate, blockUntilPasswordChanged, globalLimiter];
+// forced password change AND under the generous per-user request-rate backstop
+// AND given a role or permission.
+const guard = [authenticate, blockUntilPasswordChanged, globalLimiter, requireAccess];
 
 // Which build this instance is running. Behind `guard` on purpose, and kept off
 // the unauthenticated /health endpoint: an exact version handed to anonymous

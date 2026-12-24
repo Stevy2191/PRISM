@@ -149,6 +149,19 @@ that person's API keys and Claude connections now end too. Before resetting an
 account whose API key an integration uses, plan a new key. People changing their
 own password can choose to end theirs.
 
+**Choose who can sign in with Active Directory.** Signing in no longer makes a
+staff account for anyone in the directory. An Owner adds people, groups or both
+under Settings › Sign-in & email › Directory; group members wait for an
+administrator's approval the first time. Existing accounts keep working until
+you add the first person or group. From then on only the list counts, so add
+everyone who needs PRISM in one go: anyone left out is signed out, and their API
+keys and Claude connections end.
+
+People without a role or any permission can't open anything until they get one.
+
+**Database:** migration 129 (the list, people waiting for approval and one
+notification type).
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

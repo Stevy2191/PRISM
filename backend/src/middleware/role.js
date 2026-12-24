@@ -1,5 +1,6 @@
 // Role-based authorization. Use after `authenticate`.
 const { ApiError } = require('./error');
+const { hasAnyAccess } = require('../services/permissionService');
 
 // requireRole('admin') or requireRole('admin', 'technician')
 function requireRole(...allowed) {
@@ -28,4 +29,11 @@ function blockUntilPasswordChanged(req, res, next) {
   return next();
 }
 
-module.exports = { requireRole, blockUntilPasswordChanged };
+// Someone without a role or any permission opens nothing, not even the pages
+// that need no particular permission (staff names, departments).
+function requireAccess(req, res, next) {
+  hasAnyAccess(req.user).then((ok) => next(ok ? undefined
+    : new ApiError(403, 'Your account has no role yet. Ask your administrator.', 'NO_ROLE')), next);
+}
+
+module.exports = { requireAccess, requireRole, blockUntilPasswordChanged };

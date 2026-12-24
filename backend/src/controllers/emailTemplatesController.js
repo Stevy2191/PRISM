@@ -104,6 +104,8 @@ const preview = asyncHandler(async (req, res) => {
     comment: { body: 'I have restarted the print server. Can you try printing again?' },
     signature: req.user.emailSignature || '<p><strong>Your name</strong><br>Service desk</p>',
     notification: { message: 'Ticket assigned to you: Printer on the 2nd floor is offline' },
+    user: { name: 'Ann Smith' },
+    prism: { url: `${base}/login` },
     survey: { question: 'How satisfied were you with our support?', starLinks: sampleStarLinks(surveyUrl), url: surveyUrl },
   };
   const out = await render(key, context, { subject, bodyHtml });

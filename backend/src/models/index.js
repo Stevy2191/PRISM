@@ -116,6 +116,8 @@ const CompanyDomain = require('./CompanyDomain')(sequelize);
 const Site = require('./Site')(sequelize);
 const UserCompanyAccess = require('./UserCompanyAccess')(sequelize);
 const RoleCompanyAccess = require('./RoleCompanyAccess')(sequelize);
+const DirectoryAllowed = require('./DirectoryAllowed')(sequelize);
+const DirectoryRequest = require('./DirectoryRequest')(sequelize);
 const PortalToken = require('./PortalToken')(sequelize);
 const CompanyPortalAdmin = require('./CompanyPortalAdmin')(sequelize);
 const DepartmentPortalAdmin = require('./DepartmentPortalAdmin')(sequelize);
@@ -271,6 +273,8 @@ const db = {
   Site,
   UserCompanyAccess,
   RoleCompanyAccess,
+  DirectoryAllowed,
+  DirectoryRequest,
   PortalToken,
   CompanyPortalAdmin,
   DepartmentPortalAdmin,
