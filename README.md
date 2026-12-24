@@ -408,7 +408,9 @@ recovery codes are stored as keyed hashes, so changing that key means everyone
 sets up again (use the command above).
 
 **Password resets.** When an administrator sets a new password for someone,
-that person is signed out everywhere at once.
+that person is signed out everywhere at once, and their API keys and Claude
+connections end. An integration that uses one of those keys needs a new one.
+People who change their own password choose whether to end theirs too.
 
 ---
 
