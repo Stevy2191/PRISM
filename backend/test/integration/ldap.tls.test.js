@@ -15,25 +15,26 @@ const set = (key, value) => SystemSettings.upsert({ key, value });
 const useSSL = async () => (await SystemSettings.findOne({ where: { key: 'ldap.useSSL' } }))?.value;
 
 let dir;
-let server;
-let port;
+const servers = {}; // by the name in the certificate; both answer at localhost
 beforeAll(async () => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ldap-tls-'));
   const file = (name) => path.join(dir, name);
   const openssl = (...args) => execFileSync('openssl', args, { cwd: dir, stdio: 'pipe' });
   openssl('req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'ca.key', '-out', 'ca.crt', '-days', '2', '-subj', '/CN=Test CA');
-  openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', 'dc.key', '-out', 'dc.csr', '-subj', '/CN=localhost');
-  fs.writeFileSync(file('san'), 'subjectAltName=DNS:localhost');
-  openssl('x509', '-req', '-in', 'dc.csr', '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial', '-out', 'dc.crt', '-days', '2', '-extfile', 'san');
-  server = ldapjs.createServer({ certificate: fs.readFileSync(file('dc.crt')), key: fs.readFileSync(file('dc.key')) });
-  server.bind('cn=svc', (req, res, next) => {
-    if (req.credentials !== 'right') return next(new ldapjs.InvalidCredentialsError());
-    res.end();
-    return next();
-  });
-  server.search('dc=test', (req, res, next) => { res.end(); return next(); });
-  await new Promise((resolve) => { server.listen(0, 'localhost', resolve); });
-  port = server.address().port;
+  for (const name of ['localhost', 'dc01.example.com']) {
+    openssl('req', '-newkey', 'rsa:2048', '-nodes', '-keyout', `${name}.key`, '-out', `${name}.csr`, '-subj', `/CN=${name}`);
+    fs.writeFileSync(file('san'), `subjectAltName=DNS:${name}`);
+    openssl('x509', '-req', '-in', `${name}.csr`, '-CA', 'ca.crt', '-CAkey', 'ca.key', '-CAcreateserial', '-out', `${name}.crt`, '-days', '2', '-extfile', 'san');
+    const server = ldapjs.createServer({ certificate: fs.readFileSync(file(`${name}.crt`)), key: fs.readFileSync(file(`${name}.key`)) });
+    server.bind('cn=svc', (req, res, next) => {
+      if (req.credentials !== 'right') return next(new ldapjs.InvalidCredentialsError());
+      res.end();
+      return next();
+    });
+    server.search('dc=test', (req, res, next) => { res.end(); return next(); });
+    await new Promise((resolve) => { server.listen(0, 'localhost', resolve); }); // eslint-disable-line no-await-in-loop
+    servers[name] = server;
+  }
 });
 beforeEach(async () => {
   await resetData();
@@ -43,14 +44,14 @@ beforeEach(async () => {
 afterAll(async () => {
   delete process.env.LDAP_CA_FILE;
   await SystemSettings.destroy({ where: { key: { [Sequelize.Op.like]: 'ldap.%' } } });
-  await new Promise((resolve) => { server.close(resolve); });
+  await Promise.all(Object.values(servers).map((server) => new Promise((resolve) => { server.close(resolve); })));
   fs.rmSync(dir, { recursive: true, force: true });
   await closeDb();
 });
 
-const connect = async (host = 'localhost') => {
-  await set('ldap.host', host);
-  await set('ldap.port', String(port));
+const connect = async (certificateName = 'localhost') => {
+  await set('ldap.host', 'localhost');
+  await set('ldap.port', String(servers[certificateName].address().port));
   return testBind({ ...(await resolveLdapConfig()), bindDN: 'cn=svc', bindPassword: 'right', baseDN: 'dc=test' });
 };
 
@@ -72,7 +73,7 @@ it('connects once the certificate authority is added', async () => {
 
 it('refuses a certificate made for another name', async () => {
   process.env.LDAP_CA_FILE = path.join(dir, 'ca.crt');
-  expect(await connect('127.0.0.1')).toEqual({ success: false, message: expect.stringMatching(/another name/) });
+  expect(await connect('dc01.example.com')).toEqual({ success: false, message: expect.stringMatching(/another name/) });
 });
 
 describe('the migration', () => {
