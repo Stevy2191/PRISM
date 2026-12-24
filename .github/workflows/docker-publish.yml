@@ -29,6 +29,9 @@ jobs:
 
   build-and-push:
     needs: [test, agent]
+    # Not agent.result: on dev the agent packages may be complete without the
+    # Mac one (agent.yml), and a cancelled Mac job makes that result cancelled.
+    if: ${{ !cancelled() && needs.test.result == 'success' && needs.agent.outputs.packaged == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

@@ -13,6 +13,8 @@ a release goes wrong.
 
 Two properties worth knowing:
 
+- **A `dev` build may lack the Mac agent package**, when GitHub has no free Mac
+  to build it. `main` and tags always need it: re-run the failed job.
 - **`:latest` moves only on the default branch.** A push to `dev` cannot change
   what a production stack pulls.
 - **The test suite gates the build.** A failing suite stops the release instead
