@@ -351,7 +351,8 @@ Staff sign in with any of:
 - **Single sign-on**: OpenID Connect or SAML 2.0 against your own identity
   provider. See [below](#single-sign-on-sso).
 
-Sessions are stored in MariaDB. Scripts and tools use an API key instead
+Sessions are stored in MariaDB. They end after 24 hours without use, and 14 days
+after signing in at the latest, in PRISM and in the client portal. Scripts and tools use an API key instead
 ([below](#api-keys-and-the-api)). Contacts sign in to their company's portal
 with a password from an invite link, or with Microsoft 365.
 
