@@ -101,9 +101,8 @@ const JSON_KEYS = ['notifications.enabledTypes', 'notifications.emailDefaults', 
 // these to '' (with a companion `<key>Set` boolean so the UI can still show
 // "configured"), and a blank incoming value on write means "leave unchanged"
 // rather than "clear it" (same reasoning as a password field).
+// Encrypted at rest (tokenCrypto); read them with decryptToken.
 const SECRET_KEYS = ['integrations.googleClientSecret', 'integrations.microsoftClientSecret', 'portal.msClientSecret'];
-// Secrets encrypted at rest (tokenCrypto); read them with decryptToken.
-const ENCRYPTED_KEYS = ['portal.msClientSecret'];
 
 // Keys writable via PATCH/PUT /settings (everything except file upload
 // pointers, which have their own dedicated upload endpoints).
@@ -320,7 +319,7 @@ async function upsertSettings(rawIncoming, userId) {
     if (SECRET_KEYS.includes(key) && (value === undefined || value === null || String(value).trim() === '')) {
       continue; // eslint-disable-line no-continue
     }
-    if (ENCRYPTED_KEYS.includes(key)) value = encryptToken(String(value).trim());
+    if (SECRET_KEYS.includes(key)) value = encryptToken(String(value).trim());
     // eslint-disable-next-line no-await-in-loop
     await SystemSettings.upsert({
       key,

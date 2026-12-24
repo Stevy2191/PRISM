@@ -16,15 +16,17 @@ const ical = require('./icalCalendar');
 const SYNC_WINDOW_PAST_DAYS = 45;
 const SYNC_WINDOW_FUTURE_DAYS = 90;
 
+// A provider's app registration, its secret decrypted.
 async function providerCredentials(provider) {
   const values = await getAllSettings();
+  const secret = (key) => (values[key] && decryptToken(values[key])) || '';
   if (provider === 'google') {
-    return { clientId: values['integrations.googleClientId'], clientSecret: values['integrations.googleClientSecret'] };
+    return { clientId: values['integrations.googleClientId'], clientSecret: secret('integrations.googleClientSecret') };
   }
   if (provider === 'microsoft') {
     return {
       clientId: values['integrations.microsoftClientId'],
-      clientSecret: values['integrations.microsoftClientSecret'],
+      clientSecret: secret('integrations.microsoftClientSecret'),
       tenantId: values['integrations.microsoftTenantId'],
     };
   }

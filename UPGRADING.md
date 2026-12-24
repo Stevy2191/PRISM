@@ -102,6 +102,14 @@ the password it was made with. If you already updated and Compose stops with
 "Set DB_PASSWORD in .env", put the old values in `.env` (`changeme`,
 `rootchangeme`), run `docker compose up -d mariadb`, then do the steps above.
 
+**Calendar app secrets are encrypted.** The Google and Microsoft calendar app
+secrets (Settings › Calendar apps) are now stored encrypted with `ENCRYPTION_KEY`,
+like PRISM's other secrets, and any saved ones are converted. Older copies of
+the database still hold them unencrypted, so if you ever entered one, make a
+new secret at Google or Microsoft and save it in PRISM.
+
+**Database:** migration 125 (encrypts the saved calendar app secrets).
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:
