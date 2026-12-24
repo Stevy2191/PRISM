@@ -83,6 +83,13 @@ read that before designing any sub-project.
   later migrations add, which breaks every later test file. Re-apply the
   later migrations in that test's `afterAll`; see the `later` list in
   `test/integration/desktools.migration.test.js`.
+- **Seeded tables:** `resetData` puts seeded lists (tax categories, work
+  types) back to their migrated rows. A test that adds to another seeded
+  table must clean up after itself, or the next file sees its rows.
+- **`domutils` override:** `backend/package.json` forces a patched `domutils`
+  under `mailparser`, whose own dependencies still ask for an older one.
+  `test/unit/emailHtmlToText.test.js` checks HTML email still converts to
+  text. Drop the override once `mailparser` moves on.
 - **CI:** a push to `dev` or `main` runs "Build and Publish Docker Images".
   That run calls the test workflow first (the backend suite, not the smoke
   suite) and only builds and publishes the images (`:dev` from `dev`) if it

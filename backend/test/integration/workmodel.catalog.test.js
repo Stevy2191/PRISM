@@ -43,6 +43,15 @@ it('lists the work types', async () => {
   ]);
 });
 
+it('a work type another test file left behind is gone after a reset', async () => {
+  await models.WorkType.create({ name: 'Left behind' });
+  await resetData();
+  expect((await models.WorkType.findAll({ order: [['position', 'ASC']] })).map((t) => t.name)).toEqual(
+    ['Remote support', 'On-site', 'Travel', 'Project work', 'Admin']
+  );
+  w = await makeWorld();
+});
+
 it('both lists need a login', async () => {
   for (const path of ['task-statuses', 'work-types']) {
     // eslint-disable-next-line no-await-in-loop

@@ -447,3 +447,6 @@ module.exports = {
     }
   },
 };
+
+// Also used by the test suite's reset (test/integration/helpers.js).
+module.exports.WORK_TYPES = WORK_TYPES;
