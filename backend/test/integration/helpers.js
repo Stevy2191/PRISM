@@ -183,6 +183,10 @@ async function resetData() {
     // eslint-disable-next-line no-await-in-loop
     await sequelize.query(`${unchecked} TRUNCATE TABLE \`${table}\``).catch(() => {});
   }
+  // Your own company stays, and its computers with it: remove those here, with
+  // the checks on, so what belongs to each computer goes too.
+  await sequelize.query('DELETE FROM `Devices`').catch(() => {});
+  await sequelize.query('DELETE FROM `AgentEnrollmentKeys`').catch(() => {});
   // Asset, license and contract records are emptied with DELETE: a TRUNCATE
   // costs a table rebuild even when empty, and these tables are empty for
   // nearly every test. Their ids don't restart, which no test relies on.

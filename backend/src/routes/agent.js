@@ -7,7 +7,7 @@ const express = require('express');
 const { asyncHandler } = require('../middleware/error');
 const {
   agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter,
-  agentConfirmSendLimiter, agentConfirmCheckLimiter,
+  agentConfirmSendLimiter, agentConfirmCheckLimiter, agentWindowsSignInLimiter,
 } = require('../middleware/rateLimit');
 const { verifyFileSignature, enforceMaxAttachmentSize, scanUpload } = require('../middleware/upload');
 const { receiveTrayFile, saveTrayAttachment, MAX_BYTES } = require('../services/agent/trayAttachments');
@@ -18,6 +18,7 @@ const { enroll, INTERVALS } = require('../services/agent/enrollment');
 const { whoami, raiseTrayTicket } = require('../services/agent/trayTickets');
 const trayHome = require('../services/agent/trayHome');
 const { startCode, checkCode } = require('../services/agent/trayConfirm');
+const { confirmByWindows } = require('../services/agent/windowsSignIn');
 const {
   updateKey, updateFor, latestPackage, formatOf, validFormat,
 } = require('../services/agent/updates');
@@ -102,6 +103,12 @@ router.post('/v1/tray/confirm', agentAuthenticate, agentConfirmSendLimiter, asyn
 }));
 router.post('/v1/tray/confirm/check', agentAuthenticate, agentConfirmCheckLimiter, asyncHandler(async (req, res) => {
   res.json(await checkCode(req.device, req.body));
+}));
+
+// POST /agent/v1/tray/windows { account, ticket } → { confirmed: true }. The
+// ticket is a Kerberos one for PRISM (services/agent/windowsSignIn).
+router.post('/v1/tray/windows', agentAuthenticate, agentWindowsSignInLimiter, asyncHandler(async (req, res) => {
+  res.json(await confirmByWindows(req.device, req.body));
 }));
 
 // POST /agent/v1/tray/tickets { account, upn?, subject, description, snapshot }

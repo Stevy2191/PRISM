@@ -241,6 +241,10 @@ const agentConfirmLimiter = (store, max) => rateLimit({
 });
 const agentConfirmSendLimiter = agentConfirmLimiter(agentConfirmSendStore, 5);
 const agentConfirmCheckLimiter = agentConfirmLimiter(agentConfirmCheckStore, 30);
+// Windows sign-in proofs: one each time an unconfirmed person's app opens or
+// refreshes.
+const agentWindowsSignInStore = new MemoryStore();
+const agentWindowsSignInLimiter = agentConfirmLimiter(agentWindowsSignInStore, 60);
 
 // POST /agent/v1/tray/tickets, per device: people raise a few tickets; 10 an
 // hour stops a stuck or scripted tray from flooding the queue.
@@ -336,12 +340,12 @@ const oauthLimiter = rateLimit({
 
 function resetRateLimits() {
   [loginStore, surveyStore, payStore, contactsImportStore, apiKeyCreateStore, passwordChangeStore, globalStore, ssoStore,
-    portalLoginStore, portalForgotStore, portalGlobalStore, agentEnrollStore, agentHeartbeatStore, agentInventoryStore, agentTrayTicketStore, agentReadStore, agentDownloadStore, secretRevealStore, installStore, agentTrayFileStore, agentTrayFileIpStore, agentTrayReplyStore, agentConfirmSendStore, agentConfirmCheckStore, oauthStore]
+    portalLoginStore, portalForgotStore, portalGlobalStore, agentEnrollStore, agentHeartbeatStore, agentInventoryStore, agentTrayTicketStore, agentReadStore, agentDownloadStore, secretRevealStore, installStore, agentTrayFileStore, agentTrayFileIpStore, agentTrayReplyStore, agentConfirmSendStore, agentConfirmCheckStore, agentWindowsSignInStore, oauthStore]
     .forEach((store) => store.resetAll && store.resetAll());
 }
 
 module.exports = {
   loginLimiter, surveySubmitLimiter, payLimiter, contactsImportLimiter, globalLimiter,
   apiKeyCreateLimiter, passwordChangeLimiter, ssoLimiter, resetRateLimits,
-  portalLoginLimiter, portalForgotLimiter, portalGlobalLimiter, agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, secretRevealLimiter, installLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter, agentConfirmSendLimiter, agentConfirmCheckLimiter, oauthLimiter,
+  portalLoginLimiter, portalForgotLimiter, portalGlobalLimiter, agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, secretRevealLimiter, installLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter, agentConfirmSendLimiter, agentConfirmCheckLimiter, agentWindowsSignInLimiter, oauthLimiter,
 };

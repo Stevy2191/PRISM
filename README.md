@@ -50,7 +50,8 @@ for their computers.
 - **The PRISM agent** (in testing) for Windows, macOS and Linux: keeps each
   computer's hardware, software and users current as an Asset, and gives
   people **Submit a ticket** in the tray or menu bar. People see their own
-  tickets there once they're confirmed on that computer.
+  tickets there once they're confirmed on that computer: by their Windows
+  sign-in on a domain computer, or by a code sent to their email.
 - **Knowledge base** for staff and, per audience, the portal.
 - **Satisfaction surveys** per company, with scores on the dashboard, in
   reports and per technician.
@@ -456,6 +457,27 @@ certificate themselves (Active Directory Certificate Services). Then:
 
 You can review the effective (non-secret) LDAP configuration, and sync contacts
 from the directory, under **Settings › Sign-in & email › Directory**.
+
+### Confirm people by their Windows sign-in
+
+On domain computers, the agent can prove who is signed in with a Kerberos
+ticket, so tickets are always tied to the right person with nothing for them
+to do. Set it up once in **Settings › Directory**:
+
+1. Connect Active Directory and run **Sync now**, so contacts have their
+   Windows user names.
+2. Run the commands shown on the page on a domain controller. They make an
+   account just for this (`svc-prism-signin`) and a key file, `prism.keytab`.
+3. Add the key file and delete the original. PRISM keeps it encrypted.
+4. Choose **Test**.
+
+Computers must reach PRISM at the address in `PUBLIC_APP_URL`, by name rather
+than IP address. If the account's password changes, make and add a new key
+file. Anyone it can't confirm (off the domain, or a Mac) gets a code by email.
+
+For developers: `services/agent/windowsSignIn.js` holds the checks. Its tests
+start a throwaway Kerberos server when `krb5-kdc`, `krb5-admin-server` and
+`krb5-user` are installed, and are skipped otherwise.
 
 ---
 

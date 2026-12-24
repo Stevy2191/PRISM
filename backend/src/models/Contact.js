@@ -42,6 +42,8 @@ module.exports = (sequelize) => {
       // deactivated (not deleted) when the AD account disappears/disables.
       adSynced: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },
       adObjectGUID: { type: DataTypes.STRING(64), allowNull: true },
+      // Their Windows user name (sAMAccountName), from the directory sync.
+      adUsername: { type: DataTypes.STRING(255), allowNull: true },
       adLastSynced: { type: DataTypes.DATE, allowNull: true },
       // Client portal (7a): may this contact sign in to the portal at all.
       portalAccess: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false },

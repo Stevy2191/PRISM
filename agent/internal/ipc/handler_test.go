@@ -379,3 +379,24 @@ func TestHomeStartsTheEmailWithTheSignInName(t *testing.T) {
 		t.Fatalf("%+v", a)
 	}
 }
+
+type hostPrism struct{ fakePrism }
+
+func (*hostPrism) Host() string { return "prism.corp.com" }
+
+func TestWindowsSignIn(t *testing.T) {
+	p := &hostPrism{fakePrism{fn: func(path string) (any, error) {
+		return map[string]any{"matched": false, "confirm": "code", "windows": true}, nil
+	}}}
+	s := &Server{PRISM: p}
+	// The name asked for is always the address this computer uses for PRISM.
+	h := s.Handle(context.Background(), maria, []byte(`{"op":"home"}`)).(HomeAnswer)
+	if h.Service != "HTTP/prism.corp.com" {
+		t.Fatalf("service %q", h.Service)
+	}
+	a := s.Handle(context.Background(), maria, []byte(`{"op":"windows","ticket":"AAAA","account":"X\\boss"}`)).(ConfirmAnswer)
+	last := p.calls[len(p.calls)-1]
+	if !a.OK || last.path != "/api/v1/agent/v1/tray/windows" || last.body["ticket"] != "AAAA" || last.body["account"] != `RIVERSIDE\mchen` {
+		t.Fatalf("answer %+v, sent %+v", a, last)
+	}
+}

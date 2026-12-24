@@ -30,6 +30,7 @@
     "express-session": "^1.18.0",
     "helmet": "^8.1.0",
     "imapflow": "^1.4.7",
+    "kerberos": "7.0.0",
     "ldapjs": "^3.0.7",
     "mailparser": "^3.9.14",
     "mariadb": "^3.5.3",
