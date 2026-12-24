@@ -16,6 +16,8 @@
 //      (e.g. (sAMAccountName={{username}})).
 //   3. Re-bind as the found user DN with the supplied password to verify credentials.
 //   4. Return the user's directory attributes (displayName, mail, username).
+const fs = require('fs');
+const tls = require('tls');
 const ldap = require('ldapjs');
 const { Op } = require('sequelize');
 const { SystemSettings } = require('../models');
@@ -50,7 +52,7 @@ async function resolveLdapConfig(db) {
   const values = db || await readLdapSettingsRows();
 
   if (values['ldap.host']) {
-    const useSSL = values['ldap.useSSL'] === 'true';
+    const useSSL = values['ldap.useSSL'] !== 'false'; // encrypted unless turned off
     const host = values['ldap.host'];
     const port = values['ldap.port'] ? Number(values['ldap.port']) : (useSSL ? 636 : 389);
     const usernameAttr = values['ldap.usernameAttr'] || ATTR_DEFAULTS.usernameAttr;
@@ -84,7 +86,7 @@ async function resolveLdapConfig(db) {
 
   return {
     source: 'env',
-    url: process.env.LDAP_URL || 'ldap://localhost:389',
+    url: process.env.LDAP_URL || 'ldaps://localhost:636',
     baseDN: process.env.LDAP_BASE_DN || '',
     bindDN: process.env.LDAP_BIND_DN || '',
     bindPassword: process.env.LDAP_BIND_PASSWORD || '',
@@ -106,9 +108,25 @@ async function resolveLdapConfig(db) {
   };
 }
 
+// The directory's certificate is always checked. A domain controller's usually
+// comes from the company's own certificate authority, which nothing trusts by
+// itself: LDAP_CA_FILE names that authority's certificate (PEM).
+function tlsOptions() {
+  const file = process.env.LDAP_CA_FILE;
+  if (!file) return {};
+  try {
+    const pem = fs.readFileSync(file, 'utf8').trim(); // empty when docker-compose has none to mount
+    return pem ? { ca: [...tls.rootCertificates, pem] } : {};
+  } catch (err) {
+    console.error(`[ldap] could not read LDAP_CA_FILE (${file}): ${err.message}`);
+    return {};
+  }
+}
+
 function createClient(config) {
   const client = ldap.createClient({
     url: config.url,
+    tlsOptions: tlsOptions(),
     reconnect: false,
     timeout: (config.timeout || ATTR_DEFAULTS.timeout) * 1000,
     connectTimeout: (config.timeout || ATTR_DEFAULTS.timeout) * 1000,
@@ -359,6 +377,15 @@ function classifyBindError(err) {
   const code = String(err?.code || '');
   const msg = String(err?.message || '');
 
+  if (code === 'ERR_TLS_CERT_ALTNAME_INVALID') {
+    return { success: false, message: 'The server\'s certificate is for another name. Use the hostname the certificate was issued to.' };
+  }
+  if (code === 'CERT_HAS_EXPIRED') {
+    return { success: false, message: 'The server\'s certificate has expired' };
+  }
+  if (/SELF_SIGNED|UNABLE_TO_VERIFY|UNABLE_TO_GET_ISSUER/.test(code)) {
+    return { success: false, message: 'The server\'s certificate isn\'t trusted. Add your certificate authority with LDAP_CA_FILE (see the README).' };
+  }
   if (/InvalidCredentials/i.test(name) || /invalid.*credentials/i.test(msg)) {
     return { success: false, message: 'Authentication failed: Invalid bind DN or password' };
   }

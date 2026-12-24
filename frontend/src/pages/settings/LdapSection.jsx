@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import { IconChevronDown, IconChevronRight } from '@tabler/icons-react';
 import api, { errMessage } from '../../api/api';
+import Notice from '../../components/ui/Notice';
 import { useSettings } from '../../context/SettingsContext';
 
 const fieldStyle = { backgroundColor: 'var(--color-input-bg)', borderColor: 'var(--color-input-border)' };
 
 const EMPTY_FORM = {
-  host: '', port: 389, baseDN: '', bindDN: '', bindPassword: '',
-  useSSL: false,
+  host: '', port: 636, baseDN: '', bindDN: '', bindPassword: '',
+  useSSL: true,
   usernameAttr: 'sAMAccountName', emailAttr: 'mail', displayNameAttr: 'displayName',
   firstNameAttr: 'givenName', lastNameAttr: 'sn', phoneAttr: 'telephoneNumber',
   searchFilter: '(objectClass=user)', pageSize: 1000, timeout: 10, followReferrals: false,
@@ -182,6 +183,7 @@ export default function LdapSection() {
               <input type="checkbox" checked={form.useSSL} onChange={toggleSSL} className="h-4 w-4 rounded border-navy-300 text-prism" />
               <span className="text-sm text-navy-700">Use SSL/TLS (ldaps://)</span>
             </label>
+            {!form.useSSL && <Notice tone="warn">Passwords are sent to the directory unencrypted.</Notice>}
             <Field label="Username attribute">
               <input className="input" style={fieldStyle} value={form.usernameAttr} onChange={set('usernameAttr')} />
             </Field>

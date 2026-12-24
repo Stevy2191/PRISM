@@ -373,7 +373,7 @@ if [[ "$SKIP_CONFIG" == false ]]; then
   if [[ "$USE_LDAP" =~ ^[Yy]$ ]]; then
     CONFIGURE_LDAP=true
     echo ""
-    read -r -p "  LDAP URL (e.g. ldap://dc01.domain.local): " LDAP_URL
+    read -r -p "  LDAP URL (e.g. ldaps://dc01.domain.local): " LDAP_URL
     read -r -p "  Base DN (e.g. DC=domain,DC=local): " LDAP_BASE_DN
     read -r -p "  Bind DN (e.g. CN=svc-prism,OU=Service Accounts,DC=domain,DC=local): " LDAP_BIND_DN
     read -r -s -p "  Bind password: " LDAP_BIND_PASSWORD
