@@ -14,10 +14,6 @@ name: Agent packages
 
 on:
   workflow_call:
-    outputs:
-      packaged:
-        description: "'true' once the packages and their manifest are uploaded"
-        value: ${{ jobs.manifest.outputs.packaged }}
   workflow_dispatch:
   pull_request:
     paths: ['agent/**', '.github/workflows/agent.yml']
@@ -660,8 +656,6 @@ jobs:
     permissions:
       contents: read
       actions: read
-    outputs:
-      packaged: ${{ steps.packaged.outputs.packaged }}
     steps:
       - name: No Mac this time
         if: needs.macos.result != 'success'
@@ -704,13 +698,10 @@ jobs:
           PY
           test "$(python3 -c 'import json;print(len(json.load(open("manifest.json"))))')" = "$EXPECTED"
 
+      # docker-publish.yml publishes only when these are there: keep it last.
       - name: Upload packages
         uses: actions/upload-artifact@v4
         with:
           name: agent-dist
           path: agent-dist/
           retention-days: 7
-
-      - name: Packaged
-        id: packaged
-        run: echo "packaged=true" >> "$GITHUB_OUTPUT"
