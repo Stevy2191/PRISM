@@ -1,6 +1,5 @@
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { QueryTypes } = require('sequelize');
 const { User, TeamMember, Role, sequelize } = require('../models');
 const { authenticate: ldapAuthenticate, isConfigured: isLdapConfigured } = require('../config/ldap');
 const { ApiError, asyncHandler } = require('../middleware/error');
@@ -11,6 +10,8 @@ const { validatePassword, describeProblems } = require('../utils/passwordPolicy'
 const { getAllSettings } = require('./settingsController');
 
 const { isOwner } = require('../services/ownership');
+const { destroyOtherSessionsForUser } = require('../services/sessions');
+const { isLocked, recordFailedLogin, clearFailedLogins } = require('../services/loginLockout');
 
 const primaryRoleInclude = [{ model: Role, as: 'primaryRole' }];
 
@@ -39,36 +40,6 @@ function regenerateSession(req) {
 }
 
 
-// Revoke every stored session belonging to a user except the one making the
-// request. connect-session-sequelize keeps the serialized session in the
-// `data` column, so the owning user is matched on the JSON payload rather
-// than a dedicated column. Best-effort: a failure here must not block the
-// password change that triggered it.
-async function destroyOtherSessionsForUser(userId, keepSid) {
-  try {
-    const rows = await sequelize.query(
-      'SELECT sid, data FROM Sessions',
-      { type: QueryTypes.SELECT }
-    );
-    const stale = rows.filter((row) => {
-      if (!row || row.sid === keepSid) return false;
-      try {
-        return JSON.parse(row.data)?.userId === userId;
-      } catch {
-        return false;
-      }
-    });
-    if (!stale.length) return;
-    await sequelize.query('DELETE FROM Sessions WHERE sid IN (:sids)', {
-      replacements: { sids: stale.map((row) => row.sid) },
-      type: QueryTypes.DELETE,
-    });
-  } catch (err) {
-    console.error('[auth] could not revoke other sessions for user', userId, err);
-  }
-}
-
-
 // When an administrator requires SSO, password and directory logins are
 // refused — except for accounts explicitly designated break-glass. Without
 // that exemption a misconfigured or unreachable identity provider would lock
@@ -94,15 +65,14 @@ const login = asyncHandler(async (req, res) => {
     throw new ApiError(400, 'Username and password are required', 'MISSING_CREDENTIALS');
   }
 
-  const { user, method } = await loginUnified(username, password);
+  const { user, method } = await loginUnified(req, username, password);
   // Checked after the password, so it tells nothing to someone guessing.
   if (secureCookieBlocked(req)) throw new ApiError(500, SESSION_COOKIE_BLOCKED_MESSAGE, 'SESSION_COOKIE_BLOCKED');
 
   await regenerateSession(req);
   req.session.userId = user.id;
   req.user = user;
-  user.lastLogin = new Date();
-  await user.save();
+  await user.update({ lastLogin: new Date(), ...clearFailedLogins });
   await writeAudit(req, 'auth.login', 'User', user.id, { method });
 
   res.json({ user: await serializeUserWithFlags(user), mustChangePassword: user.mustChangePassword });
@@ -110,7 +80,7 @@ const login = asyncHandler(async (req, res) => {
 
 // Try local first (by username or email), then fall back to AD if configured.
 // Always returns the same generic error so we don't reveal which methods exist.
-async function loginUnified(identifier, password) {
+async function loginUnified(req, identifier, password) {
   // 1. Local account — by username, else by email. A username match comes
   // first: an email that equals someone's username (saved before addresses
   // were checked) must not shadow their account. An email reaches an account
@@ -126,7 +96,9 @@ async function loginUnified(identifier, password) {
     // Always run bcrypt (even when there is no hash) to avoid timing attacks.
     const hash = localUser.passwordHash || '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva';
     const ok = await bcrypt.compare(password, hash);
-    if (!ok) {
+    const locked = isLocked(localUser);
+    if (!ok && !locked) await recordFailedLogin(req, localUser);
+    if (!ok || locked) {
       throw new ApiError(401, 'Invalid username or password', 'INVALID_CREDENTIALS');
     }
     if (!localUser.isActive) {
@@ -143,7 +115,21 @@ async function loginUnified(identifier, password) {
     throw new ApiError(401, 'Invalid username or password', 'INVALID_CREDENTIALS');
   }
 
-  const user = await loginAd(identifier, password);
+  // A locked account isn't tried against the directory, so guesses here can't
+  // lock the person out of Windows too. Someone who has never signed in to
+  // PRISM has no row to count on: the per-address limit and the directory's
+  // own lockout cover them.
+  const known = await User.findOne({ where: { username: identifier, isLocalAccount: false } });
+  if (known && isLocked(known)) {
+    throw new ApiError(401, 'Invalid username or password', 'INVALID_CREDENTIALS');
+  }
+  let user;
+  try {
+    user = await loginAd(identifier, password);
+  } catch (err) {
+    if (known && err.code === 'INVALID_CREDENTIALS') await recordFailedLogin(req, known);
+    throw err;
+  }
   if (!user.isActive) {
     throw new ApiError(401, 'This account has been deactivated', 'ACCOUNT_DEACTIVATED');
   }

@@ -21,6 +21,8 @@ const { normalizePhone, normalizeExtension } = require('../utils/phone');
 const { validWorkHours } = require('../services/workload/capacity');
 const { validatePassword, describeProblems } = require('../utils/passwordPolicy');
 const { getAllSettings } = require('./settingsController');
+const { destroyOtherSessionsForUser } = require('../services/sessions');
+const { clearFailedLogins } = require('../services/loginLockout');
 const {
   assertCanManageAccount, assertKeepsSystemAdmin, assertNotTheOwner, isOwner, isAdministrator, isTopRole, SYSTEM_ADMIN,
 } = require('../services/ownership');
@@ -402,6 +404,7 @@ const update = asyncHandler(async (req, res) => {
     }
     changes.passwordHash = await bcrypt.hash(password, 12);
     changes.mustChangePassword = true;
+    Object.assign(changes, clearFailedLogins); // a reset also unlocks the account
   }
 
   if (userType !== undefined) {
@@ -448,6 +451,9 @@ const update = asyncHandler(async (req, res) => {
 
   const previousUsername = user.username;
   await user.update(changes).catch(rethrowIfUsernameTaken);
+  // Whoever was signed in with the old password isn't any more (resetting
+  // your own keeps the browser you did it in).
+  if (changes.passwordHash) await destroyOtherSessionsForUser(user.id, user.id === req.user.id ? req.sessionID : undefined);
   if (changes.username !== undefined) {
     await writeAudit(req, 'user.rename', 'User', user.id, { from: previousUsername, to: changes.username });
   }
@@ -457,6 +463,7 @@ const update = asyncHandler(async (req, res) => {
   const audited = { ...changes };
   if (audited.passwordHash) {
     delete audited.passwordHash;
+    Object.keys(clearFailedLogins).forEach((key) => delete audited[key]);
     audited.passwordReset = true;
   }
   await writeAudit(req, 'user.update', 'User', user.id, audited);
