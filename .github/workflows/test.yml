@@ -72,11 +72,13 @@ jobs:
         # Fails on high or critical advisories; moderates are reviewed by hand.
         run: npm audit --omit=dev --audit-level=high
 
-      # A throwaway Kerberos server, for the Windows sign-in tests.
-      - name: Install Kerberos
+      # A throwaway Kerberos server, for the Windows sign-in tests, and
+      # mariadb-dump, for the backup tests.
+      - name: Install Kerberos and the MariaDB client
         run: |
           sudo apt-get -o Acquire::Retries=5 update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends krb5-kdc krb5-admin-server krb5-user
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends krb5-kdc krb5-admin-server krb5-user mariadb-client
+          mariadb-dump --version
 
       - name: Apply migrations to the test schema
         working-directory: ./backend
