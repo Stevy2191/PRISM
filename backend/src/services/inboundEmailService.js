@@ -10,6 +10,7 @@ const { simpleParser } = require('mailparser');
 const { Op } = require('sequelize');
 const {
   Ticket, Contact, Comment, Attachment, User, EmailProcessingLog, SystemSettings, Company, CompanyDomain, TicketCc,
+  InboundEmailAttempt,
 } = require('../models');
 const { decryptToken } = require('../utils/tokenCrypto');
 const { UPLOAD_ROOT } = require('../middleware/upload');
@@ -28,8 +29,15 @@ const { canEditTicket } = require('./permissionService');
 const { FREE_MAIL_DOMAINS } = require('./companyService');
 const { notifyComment } = require('./notifications');
 const { applyCustomerReply } = require('./tickets/customerReply');
+const {
+  clip, clipBody, clipFileName, fitMessage, MAX_ERROR,
+} = require('./email/inboundLimits');
 
 const PROCESSED_FOLDER = 'PRISM Processed';
+// Where an email goes when PRISM couldn't handle it in MAX_ATTEMPTS polls.
+const FAILED_FOLDER = 'PRISM Failed';
+const MAX_ATTEMPTS = 3;
+const FAILED_NOTICE_MS = 60 * 60 * 1000;
 
 async function readInboundEmailSettingsRows() {
   const rows = await SystemSettings.findAll({ where: { key: { [Op.like]: 'inboundEmail.%' } } });
@@ -180,9 +188,9 @@ async function findOrCreateContact(fromEmail, fromName) {
   const firstName = parts[0] || email.split('@')[0];
   const lastName = parts.slice(1).join(' ');
   return Contact.create({
-    firstName,
-    lastName,
-    displayName: (fromName || '').trim() || email,
+    firstName: clip(firstName, 100),
+    lastName: clip(lastName, 100),
+    displayName: clip((fromName || '').trim() || email, 200),
     email,
     status: 'active',
     companyId,
@@ -210,7 +218,7 @@ async function saveAttachments(mailAttachments, ticketId, uploaderId, commentId 
   // eslint-disable-next-line no-restricted-syntax
   for (const att of mailAttachments) {
     if (!att.content || att.content.length > maxBytes) continue; // eslint-disable-line no-continue
-    const name = att.filename || 'attachment';
+    const name = clipFileName(att.filename);
     if (scannerDown) { skipped.push({ name, reason: 'unscanned' }); continue; } // eslint-disable-line no-continue
     let verdict;
     try {
@@ -232,7 +240,7 @@ async function saveAttachments(mailAttachments, ticketId, uploaderId, commentId 
     }
     // eslint-disable-next-line no-await-in-loop
     await fs.promises.mkdir(dir, { recursive: true });
-    const ext = path.extname(att.filename || '') || '';
+    const ext = path.extname(name).slice(0, 20);
     const storedName = `${Date.now()}-${crypto.randomBytes(8).toString('hex')}${ext}`;
     // eslint-disable-next-line no-await-in-loop
     await fs.promises.writeFile(path.join(dir, storedName), att.content);
@@ -240,7 +248,7 @@ async function saveAttachments(mailAttachments, ticketId, uploaderId, commentId 
     await Attachment.create({
       filename: storedName,
       originalName: name,
-      mimeType: att.contentType || null,
+      mimeType: clip(att.contentType || null, 255),
       size: att.content.length,
       ticketId,
       commentId,
@@ -269,7 +277,7 @@ async function addSkippedAttachmentsNote(ticketId, skipped, authorId) {
     ? `Removed: ${s.name} — virus detected (${s.signature})`
     : `Not saved: ${s.name} — the virus scanner wasn't reachable`));
   await Comment.create({
-    body: `Attachments from this email were not saved:\n${lines.join('\n')}`,
+    body: clipBody(`Attachments from this email were not saved:\n${lines.join('\n')}`),
     authorId, ticketId, type: 'comment_private',
   });
 }
@@ -299,35 +307,40 @@ async function createTicketFromEmail({
   });
 }
 
-async function ensureProcessedFolder(client) {
+async function ensureFolder(client, folder) {
   try {
     const list = await client.list();
-    if (!list.some((m) => m.path === PROCESSED_FOLDER)) {
-      await client.mailboxCreate(PROCESSED_FOLDER);
+    if (!list.some((m) => m.path === folder)) {
+      await client.mailboxCreate(folder);
     }
   } catch (err) {
-    console.error('[inbound-email] failed to ensure "PRISM Processed" folder:', err.message);
+    console.error(`[inbound-email] failed to ensure "${folder}" folder:`, err.message);
   }
 }
 
-async function markProcessed(client, uid) {
+// Takes an email out of the unread ones, then files it in `folder`. Returns
+// whether the first part worked: if not, the next poll sees it again.
+async function moveOut(client, uid, folder) {
+  let read = false;
   try {
-    await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true });
-    await client.messageMove(uid, PROCESSED_FOLDER, { uid: true });
+    read = (await client.messageFlagsAdd(uid, ['\\Seen'], { uid: true })) !== false;
+    await client.messageMove(uid, folder, { uid: true });
   } catch (err) {
-    console.error('[inbound-email] failed to mark/move message uid', uid, err.message);
+    console.error(`[inbound-email] failed to mark/move message uid ${uid} to "${folder}":`, err.message);
   }
+  return read;
 }
 
 function logResult(parsed, fromAddress, subject, result, error) {
   return EmailProcessingLog.create({
-    messageId: parsed.messageId || null,
-    fromEmail: fromAddress || null,
-    subject,
+    // Only ids that fit are used for threading (see `cited` below).
+    messageId: parsed.messageId && parsed.messageId.length <= 500 ? parsed.messageId : null,
+    fromEmail: clip(fromAddress || null, 255),
+    subject: clip(subject, 998),
     action: result.action,
     ticketId: result.ticketId,
     processedAt: new Date(),
-    error: error || null,
+    error: clip(error || null, MAX_ERROR),
   });
 }
 
@@ -369,17 +382,42 @@ async function addCcs(ticketId, addresses) {
 function unverifiedBody(address, textBody, attachments) {
   const names = (Array.isArray(attachments) ? attachments : []).map((a) => a.filename || 'attachment');
   const dropped = names.length ? `\n\nAttachments not saved: ${names.join(', ')}` : '';
-  return `Unverified sender ${address}:\n\n${textBody}${dropped}`;
+  return clipBody(`Unverified sender ${address}:\n\n${textBody}${dropped}`);
 }
 
-// Everything after fetching: decides what a parsed message is (see
-// services/email/inboundClassify.js), acts on it and logs it. Returns
-// { action, ticketId }.
-async function handleParsedMessage(parsed, config) {
+// Everything after fetching: files the message and logs it. Returns
+// { action, ticketId }. Throws only if nothing was filed, so trying again is
+// safe. Once a ticket or comment exists, whatever fails after it is logged
+// and noted on the ticket instead. onFiled() runs as soon as one exists.
+async function handleParsedMessage(parsed, config, { onFiled = async () => {} } = {}) {
+  let filed = null;
+  try {
+    return await fileMessage(parsed, config, async (action, ticketId) => {
+      filed = { action, ticketId };
+      await onFiled();
+    });
+  } catch (err) {
+    if (!filed) throw err;
+    console.error('[inbound-email] part of an email was not saved on ticket', filed.ticketId, err);
+    const from = (parsed.from?.value?.[0]?.address || '').toLowerCase();
+    await logResult(parsed, from, parsed.subject || '(no subject)', filed, `Partly saved: ${err.message}`).catch(() => {});
+    const authorId = await getSystemActorUserId();
+    await Comment.create({
+      body: `Part of this email couldn't be saved here. The original is in the mailbox's "${PROCESSED_FOLDER}" folder.`,
+      authorId, ticketId: filed.ticketId, type: 'comment_private',
+    }).catch(() => {});
+    return filed;
+  }
+}
+
+// Decides what a parsed message is (see services/email/inboundClassify.js)
+// and acts on it. `filed` is called right after the ticket or comment that
+// holds the message is made.
+async function fileMessage(parsed, config, filed) {
   const fromAddress = (parsed.from?.value?.[0]?.address || '').toLowerCase();
   const fromName = parsed.from?.value?.[0]?.name || '';
   const subject = parsed.subject || '(no subject)';
-  const textBody = parsed.text || htmlToText(parsed.html) || '';
+  const { textBody, attachments } = fitMessage(parsed.text || htmlToText(parsed.html) || '', parsed.attachments);
   const own = new Set([String(config.address || '').toLowerCase(), ...(await ownAddresses())].filter(Boolean));
 
   // Never let PRISM's own outbound mail (auto-replies, tech replies) loop
@@ -478,7 +516,8 @@ async function handleParsedMessage(parsed, config) {
     const comment = await Comment.create({
       body: textBody, authorId: systemActorId, ticketId: ticket.id, type: 'reply', fromCustomer: true, authorContactId: sender ? sender.id : null,
     });
-    const saved = await saveAttachments(parsed.attachments, ticket.id, systemActorId, comment.id, fromAddress, sender ? sender.id : null);
+    await filed(action, ticket.id);
+    const saved = await saveAttachments(attachments, ticket.id, systemActorId, comment.id, fromAddress, sender ? sender.id : null);
     await addSkippedAttachmentsNote(ticket.id, saved.skipped, systemActorId);
     await applyCustomerReply(ticket, comment, systemActorId);
     return done({ action, ticketId: ticket.id });
@@ -490,7 +529,8 @@ async function handleParsedMessage(parsed, config) {
     const comment = await Comment.create({
       body: textBody, authorId: staff.id, ticketId: ticket.id, type: 'comment_public', viaEmail: true,
     });
-    const saved = await saveAttachments(parsed.attachments, ticket.id, staff.id, comment.id, fromAddress);
+    await filed(action, ticket.id);
+    const saved = await saveAttachments(attachments, ticket.id, staff.id, comment.id, fromAddress);
     await addSkippedAttachmentsNote(ticket.id, saved.skipped, systemActorId);
     await notifyComment(ticket, comment, staff.id).catch(() => {});
     return done({ action, ticketId: ticket.id });
@@ -498,8 +538,9 @@ async function handleParsedMessage(parsed, config) {
 
   if (action === 'unverified_note') {
     await Comment.create({
-      body: unverifiedBody(fromAddress, textBody, parsed.attachments), authorId: systemActorId, ticketId: ticket.id, type: 'comment_private', viaEmail: true,
+      body: unverifiedBody(fromAddress, textBody, attachments), authorId: systemActorId, ticketId: ticket.id, type: 'comment_private', viaEmail: true,
     });
+    await filed(action, ticket.id);
     return done({ action, ticketId: ticket.id });
   }
 
@@ -514,12 +555,13 @@ async function handleParsedMessage(parsed, config) {
     const created = await createTicketFromEmail({
       contact, subject, textBody: null, assigneeId,
     });
+    await filed(action, created.id);
     const firstComment = await Comment.create(isVerified
       ? { body: textBody, authorId: staff.id, ticketId: created.id, type: 'comment_public', viaEmail: true }
-      : { body: unverifiedBody(fromAddress, textBody, parsed.attachments), authorId: systemActorId, ticketId: created.id, type: 'comment_private', viaEmail: true });
+      : { body: unverifiedBody(fromAddress, textBody, attachments), authorId: systemActorId, ticketId: created.id, type: 'comment_private', viaEmail: true });
     if (isVerified) await addCcs(created.id, others.map((c) => c.address));
     if (isVerified) {
-      const saved = await saveAttachments(parsed.attachments, created.id, staff.id, firstComment.id, fromAddress);
+      const saved = await saveAttachments(attachments, created.id, staff.id, firstComment.id, fromAddress);
       await addSkippedAttachmentsNote(created.id, saved.skipped, systemActorId);
     }
     return done({ action, ticketId: created.id });
@@ -530,8 +572,9 @@ async function handleParsedMessage(parsed, config) {
   const contact = await findOrCreateContact(fromAddress, fromName);
   if (!contact) return done({ action: 'ignored', ticketId: null }, 'No usable From address');
   const created = await createTicketFromEmail({ contact, subject, textBody });
+  await filed(action, created.id);
   await addCcs(created.id, addressesOf(parsed.cc).map((c) => c.address).filter((e) => !own.has(e) && e !== fromAddress));
-  const saved = await saveAttachments(parsed.attachments, created.id, systemActorId, null, fromAddress, contact.id);
+  const saved = await saveAttachments(attachments, created.id, systemActorId, null, fromAddress, contact.id);
   await addSkippedAttachmentsNote(created.id, saved.skipped, systemActorId);
   setImmediate(() => {
     sendAutoReply(created, contact).catch((err) => {
@@ -541,12 +584,55 @@ async function handleParsedMessage(parsed, config) {
   return done({ action: 'ticket_created', ticketId: created.id });
 }
 
+// One email's place in one mailbox. The uid alone isn't enough: another
+// mailbox, or this one rebuilt, hands out the same numbers.
+function messageKeyOf(client, uid, config) {
+  const parts = [config.host, config.username || config.address, client.mailbox?.uidValidity, uid];
+  return crypto.createHash('sha256').update(parts.map(String).join('\n')).digest('hex');
+}
+
+let lastFailedNoticeAt = 0;
+async function notifySetAside() {
+  const now = Date.now();
+  if (now - lastFailedNoticeAt < FAILED_NOTICE_MS) return;
+  const { notifySecurityAdmins } = require('./notifications'); // eslint-disable-line global-require
+  const sent = await notifySecurityAdmins({
+    type: 'email_failed',
+    message: `An email couldn't be turned into a ticket. It's in the mailbox's "${FAILED_FOLDER}" folder.`,
+  });
+  if (sent) lastFailedNoticeAt = now;
+}
+
+// Handles one unread email. Each try is counted before it starts, so an
+// email that fails every time, or stops the process, is set aside after
+// MAX_ATTEMPTS. One already filed is only moved.
 async function processOneMessage(client, uid, config) {
   const msg = await client.fetchOne(String(uid), { source: true }, { uid: true });
   if (!msg || !msg.source) return;
-  const parsed = await simpleParser(msg.source);
-  await handleParsedMessage(parsed, config);
-  await markProcessed(client, uid);
+  const messageKey = messageKeyOf(client, uid, config);
+  const [attempt] = await InboundEmailAttempt.findOrCreate({ where: { messageKey } });
+
+  let folder = PROCESSED_FOLDER;
+  if (!attempt.filedAt) {
+    let parsed = {};
+    try {
+      if (attempt.attempts >= MAX_ATTEMPTS) throw new Error('PRISM stopped while handling this email');
+      await attempt.increment('attempts');
+      parsed = await simpleParser(msg.source);
+      await handleParsedMessage(parsed, config, { onFiled: () => attempt.update({ filedAt: new Date() }) });
+      await attempt.update({ filedAt: new Date() });
+    } catch (err) {
+      console.error('[inbound-email] failed to process message uid', uid, err);
+      const from = (parsed.from?.value?.[0]?.address || '').toLowerCase();
+      await logResult(parsed, from, parsed.subject || null, { action: 'failed', ticketId: null }, err.message).catch(() => {});
+      await attempt.reload();
+      if (attempt.attempts < MAX_ATTEMPTS) return;
+      folder = FAILED_FOLDER;
+      await ensureFolder(client, folder);
+      await notifySetAside();
+    }
+  }
+  if (await moveOut(client, uid, folder)) await attempt.destroy();
 }
 
 // Runs one full poll cycle. Never throws — every failure is caught and
@@ -566,7 +652,7 @@ async function pollInbox() {
     try {
       const uids = await client.search({ seen: false }, { uid: true });
       if (uids && uids.length) {
-        await ensureProcessedFolder(client);
+        await ensureFolder(client, PROCESSED_FOLDER);
         // eslint-disable-next-line no-restricted-syntax
         for (const uid of uids) {
           try {

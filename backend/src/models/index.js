@@ -83,6 +83,7 @@ const CannedResponse = require('./CannedResponse')(sequelize);
 const TicketCategory = require('./TicketCategory')(sequelize);
 const RecurringTicket = require('./RecurringTicket')(sequelize);
 const EmailProcessingLog = require('./EmailProcessingLog')(sequelize);
+const InboundEmailAttempt = require('./InboundEmailAttempt')(sequelize);
 const CsatSurvey = require('./CsatSurvey')(sequelize);
 const AssetCategory = require('./AssetCategory')(sequelize);
 const Asset = require('./Asset')(sequelize);
@@ -233,6 +234,7 @@ const db = {
   TicketCategory,
   RecurringTicket,
   EmailProcessingLog,
+  InboundEmailAttempt,
   CsatSurvey,
   AssetCategory,
   Asset,
