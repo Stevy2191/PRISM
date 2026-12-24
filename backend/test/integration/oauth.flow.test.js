@@ -132,6 +132,15 @@ describe('consent and the code', () => {
     expect((await exchange(code)).status).toBe(200);
     const again = await exchange(code);
     expect([again.status, again.body.error]).toEqual([400, 'invalid_grant']);
+    // Someone else has the code too, so the connection it made ends.
+    const revoked = () => models.OAuthConnection.findAll({ where: { revokedReason: 'code_reuse' } });
+    expect(await revoked()).toHaveLength(1);
+    // Two tries at the same moment: one connects at most, and it doesn't last.
+    code = await fresh();
+    const both = await Promise.all([exchange(code), exchange(code)]);
+    expect(both.map((r) => r.status).sort()).toEqual([200, 400]);
+    expect(await revoked()).toHaveLength(2);
+    expect(await models.OAuthConnection.count({ where: { revokedAt: null } })).toBe(0);
 
     code = await fresh();
     await models.OAuthRequest.update({ expiresAt: new Date(Date.now() - 1000) }, { where: {} });
