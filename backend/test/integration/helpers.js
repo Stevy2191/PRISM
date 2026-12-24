@@ -221,6 +221,12 @@ async function resetData() {
       await sequelize.query('UPDATE TaxCategories SET taxablePercent = :pct, active = 1 WHERE name = :name', { replacements: { name, pct } }).catch(() => {});
     }
   }
+  // Work types are seeded too: a type one test file adds must not show up in
+  // the next file's list. Nothing points at them here (TimeEntries is empty).
+  {
+    const { WORK_TYPES } = require('../../migrations/20260101000050-one-work-model'); // eslint-disable-line global-require
+    await sequelize.query('DELETE FROM WorkTypes WHERE name NOT IN (:names)', { replacements: { names: WORK_TYPES.map((t) => t.name) } }).catch(() => {});
+  }
   // SystemSettings is not truncated (other code relies on any rows an
   // install has), but settings a test flips must not leak into the next one —
   // SSO enforcement in particular would fail every subsequent login.
