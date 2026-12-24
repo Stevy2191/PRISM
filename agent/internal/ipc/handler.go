@@ -11,6 +11,7 @@
 //	{"op":"reply","ticketId":…,"body":…}           → ReplyAnswer
 //	{"op":"confirm","email":…}                     → ConfirmAnswer
 //	{"op":"confirm_check","code":…}                → ConfirmAnswer
+//	{"op":"windows","ticket":…}                    → ConfirmAnswer
 //
 // Who is asking comes from the operating system (the pipe client's token on
 // Windows), never from the message: a request's own "account", "upn" or
@@ -92,6 +93,8 @@ type Request struct {
 	// Confirming who they are: the address to send a code to, and the code.
 	Email string `json:"email,omitempty"`
 	Code  string `json:"code,omitempty"`
+	// Or a Kerberos ticket from their Windows sign-in, for PRISM only.
+	Ticket string `json:"ticket,omitempty"`
 }
 
 // Notice is a help-desk notice for this computer's company.
@@ -127,9 +130,13 @@ type HomeTicket struct {
 // "helpdesk"; empty from an older PRISM. Email is their sign-in name, to
 // start the address with.
 type HomeAnswer struct {
-	Matched bool         `json:"matched"`
-	Confirm string       `json:"confirm,omitempty"`
-	Email   string       `json:"email,omitempty"`
+	Matched bool   `json:"matched"`
+	Confirm string `json:"confirm,omitempty"`
+	Email   string `json:"email,omitempty"`
+	// Windows: PRISM can confirm by the Windows sign-in; Service is the name
+	// to ask Windows for a ticket to.
+	Windows bool         `json:"windows,omitempty"`
+	Service string       `json:"service,omitempty"`
 	Notices []Notice     `json:"notices"`
 	Tickets []HomeTicket `json:"tickets"`
 	Offline bool         `json:"offline"`
@@ -288,6 +295,8 @@ func (s *Server) Handle(ctx context.Context, id Identity, line []byte) any {
 		return s.confirm(ctx, id, "/api/v1/agent/v1/tray/confirm", "email", req.Email)
 	case "confirm_check":
 		return s.confirm(ctx, id, "/api/v1/agent/v1/tray/confirm/check", "code", req.Code)
+	case "windows":
+		return s.confirm(ctx, id, "/api/v1/agent/v1/tray/windows", "ticket", req.Ticket)
 	default:
 		return SubmitAnswer{Error: "invalid", Message: "Unknown request."}
 	}
@@ -514,6 +523,10 @@ func (s *Server) home(ctx context.Context, id Identity) HomeAnswer {
 	}
 	if a.Confirm != "" {
 		a.Email = id.UPN
+	}
+	a.Service = ""
+	if h, ok := p.(interface{ Host() string }); ok && a.Windows {
+		a.Service = "HTTP/" + h.Host()
 	}
 	return a
 }

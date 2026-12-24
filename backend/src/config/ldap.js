@@ -259,7 +259,7 @@ async function searchAllUsers(preResolvedConfig) {
           attributes: [
             'dn', config.firstNameAttr, config.lastNameAttr, config.displayNameAttr,
             config.emailAttr, config.usernameAttr, config.phoneAttr,
-            'title', 'department', 'userAccountControl', 'objectGUID', 'memberOf',
+            'sAMAccountName', 'title', 'department', 'userAccountControl', 'objectGUID', 'memberOf',
           ],
           paged: { pageSize: config.pageSize || 500 },
         },
@@ -271,6 +271,34 @@ async function searchAllUsers(preResolvedConfig) {
         }
       );
     });
+  } finally {
+    client.unbind(() => {});
+  }
+}
+
+// The accounts holding a service name (servicePrincipalName), such as
+// "HTTP/prism.corp.com". → [{ username, kvno, disabled }]
+async function findByServiceName(name) {
+  const config = await resolveLdapConfig();
+  const client = createClient(config);
+  try {
+    await bind(client, config.bindDN, config.bindPassword);
+    const entries = await new Promise((resolve, reject) => {
+      const found = [];
+      client.search(config.baseDN, {
+        scope: 'sub',
+        filter: `(servicePrincipalName=${escapeFilter(name)})`,
+        attributes: ['sAMAccountName', 'userAccountControl', 'msDS-KeyVersionNumber'],
+      }, (err, res) => {
+        if (err) { reject(err); return; }
+        res.on('searchEntry', (e) => found.push(e.pojo || e));
+        res.on('error', reject);
+        res.on('end', () => resolve(found));
+      });
+    });
+    return entries.map((e) => ({
+      username: attr(e, 'sAMAccountName'), kvno: attr(e, 'msDS-KeyVersionNumber'), disabled: isAccountDisabled(attr(e, 'userAccountControl')),
+    }));
   } finally {
     client.unbind(() => {});
   }
@@ -472,6 +500,7 @@ async function testBind(config) {
 }
 
 module.exports = {
+  findByServiceName,
   resolveLdapConfig, readLdapSettingsRows, authenticate, isAccountActive, isConfigured, searchAllUsers, testBind,
   attr, attrAll, attrGuidHex, cnFromDn, isAccountDisabled,
   ATTR_DEFAULTS,

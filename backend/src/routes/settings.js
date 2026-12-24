@@ -96,6 +96,12 @@ router.post('/portal-microsoft/test', ownerSettings, m365Ctrl.testApp);
 router.get('/ldap', ownerSettings, ldapCtrl.get);
 router.patch('/ldap', ownerSettings, ldapCtrl.update);
 router.post('/ldap/test', ownerSettings, ldapCtrl.test);
+// Confirming people on their computers by their Windows sign-in.
+const windowsCtrl = require('../controllers/windowsSignInController');
+router.get('/windows-sign-in', ownerSettings, windowsCtrl.get);
+router.put('/windows-sign-in', ownerSettings, windowsCtrl.put);
+router.delete('/windows-sign-in', ownerSettings, windowsCtrl.remove);
+router.post('/windows-sign-in/test', ownerSettings, windowsCtrl.test);
 router.get('/inbound-email', ownerSettings, emailCtrl.getInbound);
 router.patch('/inbound-email', ownerSettings, emailCtrl.updateInbound);
 router.post('/inbound-email/test', ownerSettings, emailCtrl.testInbound);
