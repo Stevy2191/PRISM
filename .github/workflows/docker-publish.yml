@@ -30,11 +30,29 @@ jobs:
       contents: read
       actions: read # asks whether the Mac job ever got a Mac
 
-  build-and-push:
+  # Are the agent packages complete? On dev they may be without the Mac one
+  # (agent.yml). GitHub drops the results and outputs of the whole agent job
+  # when no Mac ever ran ("abandoned"), so this looks for the finished packages,
+  # which are uploaded only after every check on them.
+  packaged:
+    name: Agent packages are ready
     needs: [test, agent]
-    # Not agent.result: on dev the agent packages may be complete without the
-    # Mac one (agent.yml), and a Mac job that never ran still counts against it.
-    if: ${{ !cancelled() && needs.test.result == 'success' && needs.agent.outputs.packaged == 'true' }}
+    if: ${{ !cancelled() && needs.test.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    steps:
+      - name: Look for the packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts?name=agent-dist" |
+            jq -e '.total_count > 0' ||
+            { echo "::error::No complete agent packages; see the agent jobs."; exit 1; }
+
+  build-and-push:
+    needs: packaged
+    if: ${{ !cancelled() && needs.packaged.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
