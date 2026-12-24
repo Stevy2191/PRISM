@@ -38,6 +38,7 @@ function attributesFromEntry(entry, config) {
     // attribute set (AD-specific concepts, not exposed in the settings UI).
     jobTitle: attr(entry, 'title') || attr(entry, 'department') || null,
     guid: attrGuidHex(entry),
+    username: attr(entry, 'sAMAccountName') || null,
     disabled: isAccountDisabled(attr(entry, 'userAccountControl')),
   };
 }
@@ -87,6 +88,7 @@ async function processEnabledUser(entry, groupMap, counters, config) {
       status: 'active',
       adSynced: true,
       adObjectGUID: a.guid || existing.adObjectGUID,
+      adUsername: a.username,
       adLastSynced: new Date(),
     });
     counters.contactsUpdated += 1;
@@ -104,6 +106,7 @@ async function processEnabledUser(entry, groupMap, counters, config) {
     status: 'active',
     adSynced: true,
     adObjectGUID: a.guid,
+    adUsername: a.username,
     adLastSynced: new Date(),
   });
   await logContactActivity(created.id, null, 'ad_synced', { displayName: created.displayName });

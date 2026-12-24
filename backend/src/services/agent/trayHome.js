@@ -15,6 +15,7 @@ const {
 const { ApiError } = require('../../middleware/error');
 const { parseRecordId } = require('../permissionService');
 const { resolveContact, confirmedContact, noteUnconfirmed } = require('./trayIdentity');
+const windowsSignIn = require('./windowsSignIn');
 const { getTemplate } = require('../email/templates');
 const { resolveSmtpConfig, isSmtpConfigured } = require('../emailSender');
 const { applyCustomerReply } = require('../tickets/customerReply');
@@ -92,7 +93,7 @@ const howToConfirm = async () => (
 );
 
 // GET /agent/v1/tray/home?account=&upn= → { notices, tickets, matched,
-// confirm }. `confirm` is null once the person is confirmed.
+// confirm, windows }. `confirm` is null once the person is confirmed.
 async function home(device, query) {
   const { asset, contact } = await context(device, query);
   const [notices, states] = await Promise.all([activeNotices(asset.companyId), stateMap()]);
@@ -120,6 +121,8 @@ async function home(device, query) {
   return {
     matched: !!contact,
     confirm: contact ? null : await howToConfirm(),
+    // The app may prove who it is by the Windows sign-in, before asking.
+    windows: !contact && await windowsSignIn.isOn(),
     notices,
     tickets: rows.map((t) => {
       const c = last.get(t.id);

@@ -72,6 +72,12 @@ jobs:
         # Fails on high or critical advisories; moderates are reviewed by hand.
         run: npm audit --omit=dev --audit-level=high
 
+      # A throwaway Kerberos server, for the Windows sign-in tests.
+      - name: Install Kerberos
+        run: |
+          sudo apt-get -o Acquire::Retries=5 update -q
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends krb5-kdc krb5-admin-server krb5-user
+
       - name: Apply migrations to the test schema
         working-directory: ./backend
         run: npm run test:migrate
@@ -81,6 +87,17 @@ jobs:
         # .env.test is developer-local and not committed; CI supplies the same
         # values through the job environment above.
         run: npm test
+
+  backend-image:
+    name: Backend image builds
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      # Not pushed. Catches a native package that doesn't build on Alpine.
+      - name: Build
+        run: docker buildx build --build-context mcp=./mcp ./backend
 
   mcp:
     # The MCP server (mcp/): lets Claude work with PRISM through its API.

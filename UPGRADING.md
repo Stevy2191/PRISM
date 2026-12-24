@@ -28,6 +28,13 @@ does it. People who aren't administrators can't change their own department.
 Someone who can't hand out the System Technician role has to pick a department
 with a default role when they create an account. Nothing to do.
 
+**Confirm people by their Windows sign-in.** On domain computers, the Help
+desk app can prove who is signed in, so people don't need a code. Off until an
+Owner adds a key file in Settings › Directory; the README has the steps. Run
+**Sync now** there once after upgrading. Needs the new agent.
+
+**Database:** migration 124 (contacts' Windows user names).
+
 **The Help desk app shows tickets to confirmed people only.** Each
 person is confirmed once per computer:
 - **By email code:** the app asks for their work email and sends a 6-digit

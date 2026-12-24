@@ -41,6 +41,10 @@ import (
 	"github.com/stevy2191/prism/agent/internal/version"
 )
 
+// signIn loads the home, confirming the person by their Windows sign-in
+// first where PRISM is set up for it.
+var signIn = &ipc.SignIn{Ticket: windowsTicket, Call: ipc.Call}
+
 // window is what the form needs from a web view (WebView2 on Windows,
 // WKWebView on macOS; both libraries have these).
 type window interface {
@@ -199,7 +203,8 @@ func onReady() {
 	announced := map[string]bool{}
 	refreshHome := func() {
 		var h ipc.HomeAnswer
-		if err := ipc.Call(map[string]string{"op": "home"}, &h, 30*time.Second); err != nil || h.Offline {
+		var err error
+		if h, err = signIn.Home(); err != nil || h.Offline {
 			return // keep what was shown
 		}
 		seen := trayui.LoadSeen(trayui.DraftDir())
@@ -394,7 +399,7 @@ func runForm() {
 	}
 	home := ipc.HomeAnswer{Notices: []ipc.Notice{}, Tickets: []ipc.HomeTicket{}, Offline: true}
 	if !who.Offline {
-		_ = ipc.Call(map[string]string{"op": "home"}, &home, 30*time.Second)
+		home, _ = signIn.Home()
 	}
 	homeJSON, _ := json.Marshal(home)
 	seenJSON, _ := json.Marshal(trayui.LoadSeen(draftDir))
@@ -474,8 +479,7 @@ func runForm() {
 	}
 	_ = w.Bind("prismHomeStart", func() {
 		go func() {
-			h := ipc.HomeAnswer{Notices: []ipc.Notice{}, Tickets: []ipc.HomeTicket{}, Offline: true}
-			_ = ipc.Call(map[string]string{"op": "home"}, &h, 30*time.Second)
+			h, _ := signIn.Home()
 			answer("prismHomeDone", h)
 		}()
 	})

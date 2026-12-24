@@ -26,6 +26,7 @@ import (
 	"io"
 	"math/big"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -86,6 +87,15 @@ func Retryable(err error) bool {
 		return e.Status == http.StatusTooManyRequests || e.Status >= 500
 	}
 	return !errors.Is(err, context.Canceled) && !errors.Is(err, ErrRedirect)
+}
+
+// Host is the name this computer reaches PRISM at, without a port.
+func (c *Client) Host() string {
+	u, err := url.Parse(c.BaseURL)
+	if err != nil {
+		return ""
+	}
+	return strings.ToLower(u.Hostname())
 }
 
 // Client is one enrolled device's connection to PRISM.
