@@ -189,7 +189,7 @@ async function resetData() {
     'Sites', 'CompanyDomains', 'UserCompanyAccess', 'RoleCompanyAccess',
     'OAuthConnections', 'OAuthRequests', 'OAuthClients',
     'SsoAuthRequests', 'SsoGroupMappings', 'SsoIdentities', 'SsoProviders',
-    'AgentNotices', 'AgentUserLinks', 'AgentConfirmCodes', 'UserRoles', 'UserPermissionOverrides', 'UserPreferences', 'ApiKeys', 'Sessions', 'UserRecoveryCodes', 'UserSecondSteps', 'UserPasskeys', 'Users', 'Departments',
+    'AgentNotices', 'AgentUserLinks', 'AgentConfirmCodes', 'UserRoles', 'UserPermissionOverrides', 'UserPreferences', 'ApiKeys', 'Sessions', 'UserRecoveryCodes', 'UserSecondSteps', 'UserPasskeys', 'DirectoryAllowed', 'DirectoryRequests', 'Users', 'Departments',
   ];
   // Foreign key checks are off per statement, not with SET on "the"
   // connection: the pool hands each query whichever connection is free, so
@@ -255,7 +255,7 @@ async function resetData() {
   await sequelize.query(
     "DELETE FROM SystemSettings WHERE `key` LIKE 'sso.%' OR `key` LIKE 'timeTracking.%' "
     + "OR `key` LIKE 'csat.%' OR `key` LIKE 'integrations.%' OR `key` = 'notifications.enabledTypes' OR `key` = 'company.timezone' "
-    + "OR `key` LIKE 'smtp.%' OR `key` LIKE 'inboundEmail.%' OR `key` = 'notifications.emailDefaults' OR `key` LIKE 'mcp.%' OR `key` LIKE 'money.%'"
+    + "OR `key` LIKE 'smtp.%' OR `key` LIKE 'inboundEmail.%' OR `key` = 'notifications.emailDefaults' OR `key` LIKE 'mcp.%' OR `key` LIKE 'money.%' OR `key` = 'ldap.listInUse'"
   ).catch(() => {});
   await sequelize.query("UPDATE SystemSettings SET value = 'false' WHERE `key` = 'tickets.categoryRequired'").catch(() => {});
   // Workload settings go back to their migrated defaults (rows are kept: the migration test reads them).

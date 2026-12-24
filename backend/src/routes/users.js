@@ -22,6 +22,12 @@ router.get('/', requirePermission('people.view_own_department', 'people.view_all
 router.post('/', requirePermission('people.create_users'), ctrl.create); // create local account
 router.get('/assignable', ctrl.listAssignable); // must precede /:id
 router.get('/directory', ctrl.listDirectory); // must precede /:id
+// Members of an allowed Active Directory group waiting for an account.
+const directoryCtrl = require('../controllers/directoryAccessController');
+const approveAccounts = [requirePermission('people.create_users'), requirePermission('people.manage_roles')];
+router.get('/waiting', approveAccounts, directoryCtrl.listWaiting); // must precede /:id
+router.post('/waiting/:id/approve', approveAccounts, directoryCtrl.approve);
+router.post('/waiting/:id/decline', approveAccounts, directoryCtrl.decline);
 router.get('/:id', ctrl.get); // self-or-admin enforced in controller
 // "Make contact": copy this user into a contact of the internal company.
 router.post('/:id/contact', requirePermission('people.edit_users'), contactsCtrl.createFromUser);

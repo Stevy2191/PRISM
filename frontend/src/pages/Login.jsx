@@ -13,7 +13,9 @@ import { askForPasskey, createPasskey, passkeysWorkHere } from '../components/si
 import RecoveryCodes from '../components/signin/RecoveryCodes';
 import SignInBoard from '../components/splitflap/SignInBoard';
 
-const TITLES = { code: 'Second step', setup: 'Set up your second step', passkey: 'Create a passkey', recovery: 'Save your recovery codes' };
+const TITLES = { code: 'Second step', setup: 'Set up your second step', passkey: 'Create a passkey', recovery: 'Save your recovery codes', DIRECTORY_WAITING: 'Waiting for approval', DIRECTORY_NO_ACCESS: 'You don\'t have access' };
+// The password was right, but the directory account can't come in (yet).
+const STOPPED = ['DIRECTORY_WAITING', 'DIRECTORY_NO_ACCESS'];
 const startAuthenticator = () => api.post('/auth/login/authenticator').then((r) => r.data);
 
 export default function Login() {
@@ -26,7 +28,7 @@ export default function Login() {
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [step, setStep] = useState('password'); // password | code | setup | passkey | recovery
+  const [step, setStep] = useState('password'); // password | code | setup | passkey | recovery, or one of STOPPED
   const [methods, setMethods] = useState(undefined); // what the account does its second step with
   const [passkeys, setPasskeys] = useState(false); // whether they work at this address
   const [signedIn, setSignedIn] = useState(null); // held back until the recovery codes are saved
@@ -68,12 +70,14 @@ export default function Login() {
       setPassword('');
     } catch (err) {
       setError(errMessage(err, 'Login failed'));
+      if (STOPPED.includes(err.response?.data?.code)) { setStep(err.response.data.code); setPassword(''); }
     } finally {
       setSubmitting(false);
     }
   };
 
   const startOver = () => {
+    setError('');
     setStep('password');
     setPassword('');
   };
@@ -140,6 +144,12 @@ export default function Login() {
             </>
           )}
           {step === 'passkey' && <NewPasskey onCreate={setUpPasskey} />}
+          {STOPPED.includes(step) && (
+            <>
+              <p role="status" className="text-[15px] text-navy-600">{error}</p>
+              <button type="button" onClick={startOver} className="mt-3 min-h-[44px] font-semibold text-[var(--color-accent)] hover:underline">Back to sign-in</button>
+            </>
+          )}
           {step === 'recovery' && <RecoveryCodes codes={signedIn.recoveryCodes} onDone={() => finishLogin(signedIn)} />}
           {['code', 'setup', 'passkey'].includes(step) && (
             <button type="button" onClick={startOver} className="min-h-[44px] w-full text-center text-sm text-navy-400 hover:text-navy-700">Start over</button>

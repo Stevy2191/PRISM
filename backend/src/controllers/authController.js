@@ -1,11 +1,11 @@
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
-const { User, TeamMember, Role, sequelize } = require('../models');
+const { User, TeamMember, Role } = require('../models');
 const { authenticate: ldapAuthenticate, isAccountActive, isConfigured: isLdapConfigured } = require('../config/ldap');
 const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const { secureCookieBlocked, SESSION_COOKIE_BLOCKED_MESSAGE } = require('../middleware/sessionCookie');
-const { resolveUserPermissions, hasPermission, contactDepartments } = require('../services/permissionService');
+const { resolveUserPermissions, hasPermission, contactDepartments, hasAnyAccess } = require('../services/permissionService');
 const { checkPassword } = require('../utils/passwordCheck');
 const { validatePassword, describeProblems } = require('../utils/passwordPolicy');
 const { getAllSettings } = require('./settingsController');
@@ -13,6 +13,7 @@ const { getAllSettings } = require('./settingsController');
 const { isOwner } = require('../services/ownership');
 const { destroyOtherSessionsForUser, signIn, startPending } = require('../services/sessions');
 const { countOtherAccess, endOtherAccess } = require('../services/otherAccess');
+const directoryAccess = require('../services/directoryAccess');
 const secondStep = require('../services/secondStep');
 const passkeys = require('../services/secondStep/passkeys');
 const { isLocked, recordFailedLogin, clearFailedLogins } = require('../services/loginLockout');
@@ -25,7 +26,7 @@ async function serializeUserWithFlags(user) {
   const canLogTimeForOthers = (await hasPermission(user.id, 'time.manage_others'))
     || !!(await TeamMember.findOne({ where: { userId: user.id, isLead: true } }));
   // isOwner: the screens show the Owner-only settings and controls (the server decides).
-  return { ...user.toJSON(), canLogTimeForOthers, isOwner: await isOwner(user) };
+  return { ...user.toJSON(), hasAccess: await hasAnyAccess(user), canLogTimeForOthers, isOwner: await isOwner(user) };
 }
 
 
@@ -144,6 +145,7 @@ async function assertPasskeyLoginAllowed(user) {
     throw new ApiError(502, 'Unable to reach the directory server', 'LDAP_ERROR');
   }
   if (!active) throw new ApiError(401, 'This account can\'t sign in here. Ask your administrator.', 'ACCOUNT_DEACTIVATED');
+  await directoryAccess.assertMayComeIn(user);
 }
 
 // POST /auth/login/passkey
@@ -290,7 +292,7 @@ async function directoryLogin(req, identifier, password) {
   }
   let user;
   try {
-    user = await loginAd(identifier, password);
+    user = await loginAd(req, identifier, password);
   } catch (err) {
     if (known && err.code === 'INVALID_CREDENTIALS') await recordFailedLogin(req, known);
     throw err;
@@ -298,14 +300,11 @@ async function directoryLogin(req, identifier, password) {
   if (!user.isActive) {
     throw new ApiError(401, 'This account has been deactivated', 'ACCOUNT_DEACTIVATED');
   }
-  // A directory account can never be break-glass (it depends on the same
-  // infrastructure SSO does), so enforcement always applies here.
-  await assertPasswordLoginAllowed(user);
   return { user, method: 'ldap' };
 }
 
-// Active Directory login via LDAP. Creates/updates the (non-local) user record.
-async function loginAd(username, password) {
+// Active Directory login via LDAP: the password, then whether they may use PRISM.
+async function loginAd(req, username, password) {
   let profile;
   try {
     profile = await ldapAuthenticate(username, password);
@@ -315,45 +314,10 @@ async function loginAd(username, password) {
     }
     throw new ApiError(502, 'Unable to reach the directory server', 'LDAP_ERROR');
   }
-
-  return sequelize.transaction(async (t) => {
-    const existing = await User.findOne({
-      where: { username: profile.username },
-      include: primaryRoleInclude,
-      transaction: t,
-    });
-
-    if (existing) {
-      // Local accounts are never overwritten by directory sync.
-      if (existing.isLocalAccount) {
-        throw new ApiError(
-          409,
-          'A local account already exists with this username',
-          'LOCAL_ACCOUNT_CONFLICT'
-        );
-      }
-      existing.displayName = profile.displayName || existing.displayName;
-      existing.email = profile.email || existing.email;
-      await existing.save({ transaction: t });
-      return existing;
-    }
-
-    // Every PRISM user is staff — customers/end-users are Contacts, who
-    // don't have (or need) a directory login. New AD users default to the
-    // baseline technician role.
-    return User.create(
-      {
-        username: profile.username,
-        displayName: profile.displayName,
-        email: profile.email,
-        role: 'technician',
-        isLocalAccount: false,
-        passwordHash: null,
-        mustChangePassword: false,
-      },
-      { transaction: t }
-    );
-  });
+  // A directory account can never be break-glass (it depends on the same
+  // infrastructure SSO does), so enforcement always applies here.
+  await assertPasswordLoginAllowed(null);
+  return directoryAccess.admit(req, profile);
 }
 
 // POST /auth/logout

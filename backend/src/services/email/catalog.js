@@ -192,6 +192,20 @@ const CATALOG = Object.freeze({
     placeholders: INVOICE,
     defaultEnabled: true,
   },
+  // Someone from an allowed Active Directory group was approved.
+  staff_account_ready: {
+    audience: 'staff',
+    name: 'Account approved',
+    subject: 'You can now sign in to PRISM',
+    bodyHtml: '<p>Hi {{user.name}},</p><p>Your account is ready. Sign in with your usual Windows username and password.</p>'
+      + '<p><a href="{{prism.url}}">Sign in</a></p>',
+    placeholders: [
+      { name: 'user.name', description: "The person's name" },
+      { name: 'org.name', description: 'Your organization name' },
+      { name: 'prism.url', description: 'The sign-in page' },
+    ],
+    defaultEnabled: true,
+  },
   staff_assigned: staff('Ticket assigned to you', '[{{ticket.number}}] Assigned to you: {{ticket.title}}', '{{notification.message}}'),
   staff_reply: staff('New reply or comment', '[{{ticket.number}}] New comment: {{ticket.title}}', '{{notification.message}}'),
   staff_watcher_update: staff('Update on a watched ticket', '[{{ticket.number}}] Update: {{ticket.title}}', '{{notification.message}}'),

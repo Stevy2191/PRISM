@@ -162,7 +162,7 @@ function searchUser(client, username, config) {
     const opts = {
       filter,
       scope: 'sub',
-      attributes: ['dn', config.displayNameAttr, 'cn', config.emailAttr, config.usernameAttr, 'userPrincipalName', 'userAccountControl', 'accountExpires'],
+      attributes: ['dn', config.displayNameAttr, 'cn', config.emailAttr, config.usernameAttr, 'userPrincipalName', 'userAccountControl', 'accountExpires', 'objectGUID'],
     };
 
     client.search(config.baseDN, opts, (err, res) => {
@@ -172,6 +172,7 @@ function searchUser(client, username, config) {
       res.on('searchEntry', (e) => {
         // ldapjs v3 exposes parsed attributes on e.pojo / e.object
         entry = e.pojo || e.object || e;
+        entry.guid = attrGuidHex(e);
       });
       res.on('error', (e) => reject(e));
       res.on('end', () => resolve(entry));
@@ -306,7 +307,7 @@ async function findByServiceName(name) {
 
 /**
  * Authenticate a user against LDAP/AD.
- * @returns {Promise<{username, displayName, email, dn}>}
+ * @returns {Promise<{username, displayName, email, dn, guid}>}
  * @throws Error with code 'INVALID_CREDENTIALS' or 'LDAP_ERROR'
  */
 async function authenticate(username, password) {
@@ -355,6 +356,7 @@ async function authenticate(username, password) {
       displayName: attr(entry, config.displayNameAttr) || attr(entry, 'cn') || username,
       email: attr(entry, config.emailAttr) || attr(entry, 'userPrincipalName') || null,
       dn: userDN,
+      guid: entry.guid,
     };
   } catch (err) {
     if (err.code === 'INVALID_CREDENTIALS') throw err;
@@ -382,6 +384,145 @@ async function isAccountActive(username) {
   } finally {
     client.unbind(() => {});
   }
+}
+
+// ---- People and groups, for who can sign in (services/directoryAccess) ----
+
+// Filters are built from objects: ldapjs sends the escapes in a text filter as
+// they are, so a name with a parenthesis would match nothing.
+const is = (attribute, value) => new ldap.EqualityFilter({ attribute, value });
+const contains = (attribute, text) => new ldap.SubstringFilter({ attribute, any: [text] });
+const rule = (attribute, id, value) => new ldap.ExtensibleFilter({ attribute, rule: id, value });
+const all = (...filters) => new ldap.AndFilter({ filters });
+const any = (...filters) => new ldap.OrFilter({ filters });
+
+const RULE = { memberOfNested: '1.2.840.113556.1.4.1941', bitAnd: '1.2.840.113556.1.4.803' };
+const people = () => [is('objectCategory', 'person'), is('objectClass', 'user')];
+const MAX_RESULTS = 25;
+const MAX_COUNTED = 1000;
+
+async function withDirectory(work) {
+  const config = await resolveLdapConfig();
+  const client = createClient(config);
+  try {
+    await bind(client, config.bindDN, config.bindPassword);
+    return await work(client, config);
+  } finally {
+    client.unbind(() => {});
+  }
+}
+
+// Reaching sizeLimit isn't an error: what was found is the answer.
+function searchEntries(client, base, options) {
+  return new Promise((resolve, reject) => {
+    const found = [];
+    client.search(base, { scope: 'sub', ...options }, (err, res) => {
+      if (err) { reject(err); return; }
+      res.on('searchEntry', (e) => found.push(e));
+      res.on('error', (e) => {
+        if (e.name === 'SizeLimitExceededError') resolve(found);
+        else if (e.name === 'NoSuchObjectError') resolve([]);
+        else reject(e);
+      });
+      res.on('end', () => resolve(found));
+    });
+  });
+}
+
+// "CN=Staff,OU=IT,OU=Groups,DC=corp,DC=example" → "CORP › Groups › IT"
+function pathOf(dn) {
+  const parts = String(dn).split(/(?<!\\),/).slice(1).map((p) => p.split('='));
+  const domain = parts.find(([type]) => type.trim().toUpperCase() === 'DC');
+  const folders = parts.filter(([type]) => type.trim().toUpperCase() !== 'DC').map(([, ...value]) => value.join('=')).reverse();
+  return [domain && domain[1].toUpperCase(), ...folders].filter(Boolean).join(' › ');
+}
+
+const dnOf = (entry) => String(entry.objectName);
+const byGuid = (guid) => is('objectGUID', Buffer.from(guid, 'hex'));
+const membersOf = (dn) => rule('memberOf', RULE.memberOfNested, dn);
+const foundAttributes = (config) => ['objectClass', 'objectGUID', 'cn', config.displayNameAttr, config.usernameAttr, config.emailAttr, 'userPrincipalName'];
+
+function describe(entry, config) {
+  const guid = attrGuidHex(entry);
+  const dn = dnOf(entry);
+  const cn = attr(entry, 'cn');
+  if (!guid) return null;
+  if (attrAll(entry, 'objectClass').some((c) => c.toLowerCase() === 'group')) {
+    return { kind: 'group', guid, dn, name: cn, path: pathOf(dn) };
+  }
+  const username = attr(entry, config.usernameAttr);
+  if (!username) return null;
+  return {
+    kind: 'person', guid, dn, username, name: attr(entry, config.displayNameAttr) || cn || username, email: attr(entry, config.emailAttr) || attr(entry, 'userPrincipalName') || null,
+  };
+}
+
+async function countGroup(client, config, dn) {
+  return (await searchEntries(client, config.baseDN, { filter: all(...people(), membersOf(dn)), attributes: ['cn'], sizeLimit: MAX_COUNTED })).length;
+}
+
+// People (not disabled ones) and groups whose name, username or address
+// contains the text. → [{ kind, guid, dn, name, username, email } or { …, path, members }]
+async function searchPeopleAndGroups(text) {
+  return withDirectory(async (client, config) => {
+    const names = [config.displayNameAttr, config.usernameAttr, config.emailAttr, 'cn'].map((a) => contains(a, text));
+    const options = { attributes: foundAttributes(config), sizeLimit: MAX_RESULTS };
+    const persons = await searchEntries(client, config.baseDN, {
+      ...options, filter: all(...people(), new ldap.NotFilter({ filter: rule('userAccountControl', RULE.bitAnd, '2') }), any(...names)),
+    });
+    const groups = await searchEntries(client, config.baseDN, { ...options, filter: all(is('objectClass', 'group'), contains('cn', text)) });
+    const found = [...persons, ...groups].map((e) => describe(e, config)).filter(Boolean);
+    await Promise.all(found.filter((f) => f.kind === 'group').map(async (g) => {
+      g.members = await countGroup(client, config, g.dn).catch(() => null);
+    }));
+    return found.sort((a, b) => a.name.localeCompare(b.name));
+  });
+}
+
+async function findByGuids(guids) {
+  return withDirectory(async (client, config) => {
+    const found = [];
+    for (const guid of guids) {
+      // eslint-disable-next-line no-await-in-loop
+      found.push(...await searchEntries(client, config.baseDN, { filter: byGuid(guid), attributes: foundAttributes(config) }));
+    }
+    return found.map((e) => describe(e, config)).filter(Boolean);
+  });
+}
+
+// { [guid]: how many people are in the group, also through other groups }
+async function countMembers(guids) {
+  return withDirectory(async (client, config) => {
+    const sizes = {};
+    for (const guid of guids) {
+      // eslint-disable-next-line no-await-in-loop
+      const [group] = await searchEntries(client, config.baseDN, { filter: byGuid(guid), attributes: ['cn'] });
+      sizes[guid] = group ? await countGroup(client, config, dnOf(group)) : null; // eslint-disable-line no-await-in-loop
+    }
+    return sizes;
+  });
+}
+
+// Whether the account at userDn is in one of the groups, also through other
+// groups. Groups are found by id, so renaming or moving one changes nothing.
+async function isMemberOfAny(userDn, guids) {
+  return withDirectory(async (client, config) => {
+    for (const guid of guids) {
+      // eslint-disable-next-line no-await-in-loop
+      const [group] = await searchEntries(client, config.baseDN, { filter: byGuid(guid), attributes: ['cn'] });
+      // eslint-disable-next-line no-await-in-loop
+      if (group && (await searchEntries(client, userDn, { scope: 'base', filter: membersOf(dnOf(group)), attributes: ['cn'] })).length) return true;
+    }
+    return false;
+  });
+}
+
+// The directory's account with this username → { dn, guid }, or null.
+async function findAccount(username) {
+  return withDirectory(async (client, config) => {
+    const entry = await searchUser(client, username, config);
+    return entry && { dn: entry.objectName, guid: entry.guid };
+  });
 }
 
 // Env-only heuristic (legacy) — "not stubs" for an install that has never
@@ -500,7 +641,7 @@ async function testBind(config) {
 }
 
 module.exports = {
-  findByServiceName,
+  findByServiceName, searchPeopleAndGroups, findByGuids, countMembers, isMemberOfAny, findAccount, pathOf,
   resolveLdapConfig, readLdapSettingsRows, authenticate, isAccountActive, isConfigured, searchAllUsers, testBind,
   attr, attrAll, attrGuidHex, cnFromDn, isAccountDisabled,
   ATTR_DEFAULTS,

@@ -5,6 +5,7 @@ import Spinner from '../components/Spinner';
 import { usePagination } from '../hooks/usePagination';
 import Pagination from '../components/Pagination';
 import NewAccountForm from '../components/users/NewAccountForm';
+import WaitingAccounts from '../components/users/WaitingAccounts';
 import OwnerBadge from '../components/users/OwnerBadge';
 import { useAuth } from '../context/AuthContext';
 import StatusChip from '../components/ui/StatusChip';
@@ -19,12 +20,12 @@ export default function AdminUsers() {
   const [error, setError] = useState('');
   const [showCreate, setShowCreate] = useState(false);
   const navigate = useNavigate();
-  const { isOwner, isTheOwner, user: me } = useAuth();
+  const { isOwner, isTheOwner, user: me, hasPermission } = useAuth();
+  const canApprove = hasPermission('people.create_users') && hasPermission('people.manage_roles');
 
   const pager = usePagination({ storageKey: 'prism.adminUsers.pageSize' });
 
-  useEffect(() => {
-    setLoading(true);
+  const load = () => {
     Promise.all([
       api.get('/users', { params: { scope: 'department', ...pager.params } }),
       api.get('/departments'),
@@ -36,6 +37,10 @@ export default function AdminUsers() {
       })
       .catch((err) => setError(errMessage(err)))
       .finally(() => setLoading(false));
+  };
+  useEffect(() => {
+    setLoading(true);
+    load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pager.page, pager.limit]);
 
@@ -76,6 +81,8 @@ export default function AdminUsers() {
           onCancel={() => setShowCreate(false)}
         />
       )}
+
+      {canApprove && <WaitingAccounts onApproved={load} />}
 
       <div className="card overflow-x-auto">
         <table className="min-w-full divide-y divide-navy-100">

@@ -80,8 +80,8 @@ export default function NewAccountForm({ departments, onCreated, onCancel }) {
       <div>
         <h2 className="font-semibold text-navy-900">Create local account</h2>
         <p className="text-sm text-navy-500">
-          Local accounts sign in with a username or email and a password. AD users are created
-          automatically on their first directory login. The new user must change their password
+          Local accounts sign in with a username or email and a password. Add
+          people from Active Directory in Settings › Directory. The new user must change their password
           on first login.
         </p>
       </div>

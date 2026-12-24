@@ -2,6 +2,7 @@ import { useEffect } from 'react';
 import { Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
+import AccessRestricted from './AccessRestricted';
 import Spinner from './Spinner';
 
 // Guards routes. `roles` (optional) restricts to specific legacy roles.
@@ -10,7 +11,7 @@ import Spinner from './Spinner';
 // card, so a non-admin-enum role holding the right permission isn't shown a
 // card that then redirects them away.
 export default function ProtectedRoute({ children, roles, permission }) {
-  const { user, loading, hasAnyPermission } = useAuth();
+  const { user, loading, hasAnyPermission, logout } = useAuth();
   const { showToast } = useToast();
   const location = useLocation();
 
@@ -40,6 +41,16 @@ export default function ProtectedRoute({ children, roles, permission }) {
   // A local account pending a forced password change is locked to /change-password.
   if (user.mustChangePassword && location.pathname !== '/change-password') {
     return <Navigate to="/change-password" replace />;
+  }
+
+  // Signed in, but without a role or any permission: nothing to open.
+  if (user.hasAccess === false && location.pathname !== '/change-password') {
+    return (
+      <div className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-4">
+        <AccessRestricted message="Your account has no role yet. Ask your administrator." />
+        <button type="button" className="btn-secondary self-center" onClick={logout}>Sign out</button>
+      </div>
+    );
   }
 
   if (denied) {
