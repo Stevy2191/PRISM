@@ -10,6 +10,12 @@ backend start.
 
 ## Unreleased
 
+**Nightly backups.** PRISM saves an encrypted backup of everything each night,
+once it has a `BACKUP_PASSWORD`. To turn them on: get the new
+`docker-compose.yml` and `setup.sh`, run `./setup.sh`, and keep your settings.
+It shows the password once; store it somewhere other than the server.
+`./restore.sh` restores one. See Backups in the README.
+
 **API keys have limits.** Only administrators create them now, and each new one
 says what it can read or change, ends after at most a year, and can be tied to
 IP addresses. Existing API keys keep working with all their owner's

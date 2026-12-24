@@ -28,6 +28,8 @@ echo "  • The uploads volume           (uploads_data)  — all file attachment
 echo "  • The pulled Docker images     (frontend + backend)"
 echo "  • The .env file"
 echo ""
+echo "Backups in the backups folder are kept."
+echo ""
 echo -e "${YELLOW}${BOLD}This action cannot be undone. Back up your data first if you need it.${RESET}"
 echo ""
 

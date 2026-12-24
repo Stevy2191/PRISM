@@ -9,6 +9,7 @@
     "dev": "node --watch src/index.js",
     "migrate": "sequelize-cli db:migrate",
     "migrate:undo": "sequelize-cli db:migrate:undo",
+    "backup": "node scripts/backup.js",
     "owner:transfer": "node scripts/owner-transfer.js",
     "second-step:reset": "node scripts/second-step-reset.js",
     "seed": "sequelize-cli db:seed:all",

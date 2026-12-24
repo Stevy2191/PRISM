@@ -8,7 +8,8 @@ COPY package*.json ./
 # npm ci: exactly the audited package-lock.json, nothing newer.
 # krb5-libs: Windows sign-in checks (the kerberos package, compiled here
 # because it has no ready-made build for Alpine; the last step proves it loads).
-RUN apk add --no-cache su-exec krb5-libs \
+# mariadb-client: backups (services/backup).
+RUN apk add --no-cache su-exec krb5-libs mariadb-client \
  && apk add --no-cache --virtual .build python3 make g++ krb5-dev \
  && npm_config_nodedir=/usr/local npm ci --omit=dev && npm cache clean --force \
  && apk del .build \

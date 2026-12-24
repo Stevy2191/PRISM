@@ -708,7 +708,40 @@ prism/
 - **Audit log:** every change writes who did what to what; see **Settings ›
   System › Audit log**.
 - **Sessions** are stored in MariaDB and survive restarts.
-- **Backups:** back up the MariaDB database and the `uploads_data` volume.
+- **Backups** run every night; see below.
+
+### Backups
+
+Every night at 2:00 (your organization's time zone) PRISM saves one encrypted
+file with everything: the database, the attachments, and the secrets in `.env`
+that the data needs. It reads each file back to check it and keeps the newest
+14. If a backup fails, administrators get a notification and PRISM tries again
+every hour. Each one is in the audit log.
+
+- `setup.sh` makes the backup password (`BACKUP_PASSWORD` in `.env`) and shows
+  it once. **Keep it somewhere other than the server.** Nobody can open a
+  backup without it, and each backup needs the password it was made with.
+- Installed before backups existed? Run `./setup.sh` again and keep your
+  settings, or set `BACKUP_PASSWORD` yourself and run `docker compose up -d`.
+- The files are in `backups/` next to `docker-compose.yml`. A backup on the same
+  machine doesn't survive losing the machine: copy the folder elsewhere, or
+  point `BACKUP_FOLDER` at a network share.
+- `BACKUP_TIME` and `BACKUP_KEEP` change when they run and how many are kept.
+- Back up now: `docker compose exec -u node backend npm run backup`
+
+**Restore**, on the same machine or a new one:
+
+1. On a new machine, install PRISM with `./setup.sh` first (the same version or
+   a newer one).
+2. Run `./restore.sh path/to/prism-….prismbackup` and enter the backup's
+   password.
+
+The backup **replaces** all data in that PRISM. The file is checked first, so a
+wrong password or a damaged file changes nothing. Everyone signs in again with
+their old password and second step. Passkeys work if the address stays the same.
+
+For developers: `services/backup` makes, checks and restores the files;
+`sealedFile.js` describes the format.
 
 ## License
 
