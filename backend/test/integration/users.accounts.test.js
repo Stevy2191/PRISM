@@ -9,7 +9,7 @@ const {
 // changing usernames (user request 2026-10-11).
 
 const {
-  User, UserRole, UserPermissionOverride, AuditLog,
+  Department, User, UserRole, UserPermissionOverride, AuditLog,
 } = models;
 
 let w;
@@ -88,6 +88,7 @@ describe('creating an account with permission overrides', () => {
 
   it('needs people.manage_permission_overrides, and nothing is created without it', async () => {
     const mgr = await makeManager('mgr', w.deptA.id);
+    await Department.update({ defaultRoleId: roleId('Department Staff') }, { where: { id: w.deptA.id } });
     expectErr(await newUser(mgr.agent, { departmentId: w.deptA.id, overrides: [{ permissionKey: 'tickets.view_own', granted: true }] }),
       403, 'FORBIDDEN', 'Adding permission overrides needs people.manage_permission_overrides');
     expect(await newbieCount()).toBe(0);
@@ -95,6 +96,7 @@ describe('creating an account with permission overrides', () => {
 
   it('a grant beyond the creator\'s reach is refused, and nothing is created', async () => {
     const mgr = await makeManager('mgr', w.deptA.id);
+    await Department.update({ defaultRoleId: roleId('Department Staff') }, { where: { id: w.deptA.id } });
     expectOk(await w.admin.agent.post(`${API}/users/${mgr.user.id}/overrides`).send({ permissionKey: 'people.manage_permission_overrides', granted: true }), 201);
     expectErr(await newUser(mgr.agent, { departmentId: w.deptA.id, overrides: [{ permissionKey: 'settings.manage_system', granted: true }] }),
       403, 'FORBIDDEN', 'You can only grant permissions you hold');

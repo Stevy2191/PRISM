@@ -11,7 +11,9 @@ const { writeAudit, writeSystemAudit } = require('../middleware/audit');
 const {
   invalidateUserPermissions, hasPermission, getUserCompanyIds, canAccessCompany, parseRecordId,
 } = require('../services/permissionService');
-const { assertCanHandOutRole, assertCanSetLegacyRole, assertCanGrantPermissions } = require('../services/roleGrant');
+const {
+  assertCanHandOutRole, assertCanSetLegacyRole, assertCanGrantPermissions, assertCanChangeSignIn,
+} = require('../services/roleGrant');
 const {
   normalizeUsername, assertUsernameFree, rethrowIfUsernameTaken, assertLocalEmailFree,
 } = require('../utils/username');
@@ -240,6 +242,15 @@ const create = asyncHandler(async (req, res) => {
   } else if (dept && dept.defaultRoleId) {
     const defaultRole = await Role.findByPk(dept.defaultRoleId);
     if (defaultRole) await assertCanHandOutRole(req.user, defaultRole);
+  } else if (role !== 'admin') {
+    // With nothing else to go by it gets the technician role (assignInitialRole).
+    const fallback = await Role.findOne({ where: { name: LEGACY_ROLE_TO_SEED_ROLE.technician, isSystemRole: true } });
+    if (fallback) {
+      await assertCanHandOutRole(req.user, fallback).catch((err) => {
+        if (err.code !== 'FORBIDDEN') throw err;
+        throw new ApiError(403, 'Choose a department that has a default role, or ask an administrator to create this account', 'FORBIDDEN');
+      });
+    }
   }
   // The legacy role is stored on the account whatever role row it gets, and
   // 'admin' alone makes it a System Administrator — so it's checked on its
@@ -351,6 +362,7 @@ const update = asyncHandler(async (req, res) => {
     if (!user.isLocalAccount) {
       throw new ApiError(400, 'A directory or single sign-on account keeps the username its provider gives it', 'NOT_LOCAL_ACCOUNT');
     }
+    await assertCanChangeSignIn(req.user, user, 'Changing this username');
     changes.username = normalizeUsername(username);
     await assertUsernameFree(changes.username, user.id);
   }
@@ -382,6 +394,11 @@ const update = asyncHandler(async (req, res) => {
       const dept = await Department.findByPk(departmentId);
       if (!dept) throw new ApiError(400, 'Department does not exist', 'VALIDATION_ERROR');
     }
+    // Department access follows the account's department, so moving your own
+    // account would give you another department's.
+    if (isSelf && (departmentId ?? null) !== (user.departmentId ?? null) && !(await isAdministrator(req.user))) {
+      throw new ApiError(403, 'Changing your own department needs an administrator', 'FORBIDDEN');
+    }
     changes.departmentId = departmentId;
   }
   // Admin password reset for local accounts: sets a new password and forces a
@@ -391,7 +408,7 @@ const update = asyncHandler(async (req, res) => {
       throw new ApiError(400, 'Cannot set a password on a directory (AD) account', 'NOT_LOCAL_ACCOUNT');
     }
     // Resetting a password lets you sign in as that account (S11).
-    // (An administrator's password: covered by assertCanManageAccount above.)
+    await assertCanChangeSignIn(req.user, user, 'Resetting this password');
     const resetPolicy = validatePassword(password, {
       username: user.username,
       displayName: user.displayName,
@@ -438,6 +455,7 @@ const update = asyncHandler(async (req, res) => {
     // people who can edit users change it (user decision 2026-10-15).
     if ((next || '').toLowerCase() !== (user.email || '').toLowerCase()) {
       if (!canEditUsers) throw new ApiError(403, 'Changing an email address needs people.edit_users', 'FORBIDDEN');
+      await assertCanChangeSignIn(req.user, user, 'Changing this email address');
       changes.email = next;
       if (user.isLocalAccount) await assertLocalEmailFree(changes.email, user.id);
     }

@@ -51,10 +51,18 @@ describe('a user administrator who isn\'t a System Administrator', () => {
     );
   });
 
-  it('can still create an ordinary account and reset an ordinary password', async () => {
-    const made = expectOk(await newUser(mgr.agent, { departmentId: w.deptB.id }), 201).user;
-    expect(made.role).toBe('technician');
-    expectOk(await mgr.agent.patch(`${API}/users/${tech.user.id}`).send({ password: PASSWORD }));
+  it('can still create an account with a role they could give, and reset a password in their department', async () => {
+    const staffRole = await Role.findOne({ where: { name: 'Department Staff' } });
+    await models.Department.update({ defaultRoleId: staffRole.id }, { where: { id: w.deptA.id } });
+    const made = expectOk(await newUser(mgr.agent, { departmentId: w.deptA.id }), 201).user;
+    expect(made.roleId).toBe(staffRole.id);
+    expectOk(await mgr.agent.patch(`${API}/users/${made.id}`).send({ password: PASSWORD, email: 'new@prism.example' }));
+  });
+
+  it('can\'t create an account that would do more than they can', async () => {
+    const message = 'Choose a department that has a default role, or ask an administrator to create this account';
+    expectErr(await newUser(mgr.agent, { departmentId: w.deptB.id }), 403, 'FORBIDDEN', message);
+    expectErr(await newUser(mgr.agent, { role: 'technician' }), 403, 'FORBIDDEN', message);
   });
 
   it('can\'t reset an administrator\'s password', async () => {
@@ -101,6 +109,8 @@ describe('a System Administrator', () => {
 });
 
 it('an account made by a fenced creator starts with the creator\'s companies', async () => {
+  const staffRole = await Role.findOne({ where: { name: 'Department Staff' } });
+  await models.Department.update({ defaultRoleId: staffRole.id }, { where: { id: w.deptA.id } });
   const internalId = (await Company.findOne({ where: { isInternal: true } })).id;
   const acme = await makeCompany(w.admin, { name: 'Acme' });
   await setCompanyAccess(w.admin, mgr.user.id, { allCompanies: false, companyIds: [internalId, acme.id] });
