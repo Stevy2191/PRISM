@@ -10,6 +10,7 @@
     "migrate": "sequelize-cli db:migrate",
     "migrate:undo": "sequelize-cli db:migrate:undo",
     "owner:transfer": "node scripts/owner-transfer.js",
+    "second-step:reset": "node scripts/second-step-reset.js",
     "seed": "sequelize-cli db:seed:all",
     "test": "cross-env NODE_OPTIONS=\"--experimental-vm-modules --max-old-space-size=3072\" jest",
     "test:smoke": "npm --prefix ../frontend run build && cross-env NODE_OPTIONS=\"--experimental-vm-modules --max-old-space-size=3072\" jest -c jest.smoke.config.js",

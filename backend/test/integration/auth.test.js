@@ -1,6 +1,6 @@
 const request = require('supertest');
 const {
-  getApp, createUser, createUserAndLogin, login, resetData, closeDb, ROLE,
+  getApp, createUser, createUserAndLogin, login, resetData, closeDb, useTestAuthenticator, ROLE,
 } = require('./helpers');
 
 const app = () => getApp();
@@ -51,6 +51,17 @@ describe('POST /auth/login — session fixation', () => {
     const replay = await request(app()).get('/api/v1/auth/me').set('Cookie', plantedCookie);
     expect(replay.status).toBe(401);
   });
+
+  it('issues another session id once the second step is done', async () => {
+    await createUser({ username: 'alice', roleName: ROLE.TECHNICIAN });
+    const code = await useTestAuthenticator('alice');
+    const agent = request.agent(app());
+    const first = await agent.post('/api/v1/auth/login').send({ username: 'alice', password: 'IntegrationPass!2026' });
+    const pending = first.headers['set-cookie'].find((c) => c.startsWith('prism.sid')).split(';')[0];
+    expect((await agent.post('/api/v1/auth/login/second-step').send({ code })).status).toBe(200);
+    expect((await request(app()).get('/api/v1/auth/me').set('Cookie', pending)).status).toBe(401);
+    expect((await agent.get('/api/v1/auth/me')).status).toBe(200);
+  });
 });
 
 describe('POST /auth/login', () => {
@@ -77,9 +88,8 @@ describe('POST /auth/login', () => {
   });
 
   it('never returns the password hash', async () => {
-    await createUser({ username: 'alice', roleName: ROLE.TECHNICIAN });
-    const res = await request(app()).post('/api/v1/auth/login')
-      .send({ username: 'alice', password: 'IntegrationPass!2026' });
+    const { agent } = await createUserAndLogin({ username: 'alice', roleName: ROLE.TECHNICIAN });
+    const res = await agent.get('/api/v1/auth/me');
     expect(res.status).toBe(200);
     expect(JSON.stringify(res.body)).not.toMatch(/passwordHash|\$2[aby]\$/);
   });

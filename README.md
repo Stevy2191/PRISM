@@ -357,6 +357,33 @@ lock is in the audit log as `auth.lockout`. While a directory account is
 locked, PRISM doesn't try its password against Active Directory either. Single
 sign-on isn't affected.
 
+**Second step.** After the password, everyone with a local or directory account
+enters a code from an authenticator app (any app works). It can't be turned
+off. The first sign-in sets it up: scan the QR code, enter a code, and save the
+10 recovery codes. Each recovery code works once, for when the phone is lost.
+Single sign-on users don't see this; the identity provider handles it.
+
+- Replace the app or get new recovery codes under **Settings › You › Sign-in
+  security**. PRISM asks for a code first.
+- Lost both? Someone who can edit users, and has at least the same
+  access as that person, opens the account under **Settings ›
+  People & access › Users** and picks **Lost second step** (an administrator's
+  account needs an Owner). The person is signed out and sets up a new one at
+  the next sign-in.
+- If nobody can sign in, run this on the server:
+  `docker compose exec backend npm run second-step:reset -- <username>`
+- Five wrong codes in a row lock the second step for 15 minutes.
+- Codes depend on the time, so keep the server's clock right.
+- After the update that added this, everyone signs in again once. API keys and
+  Claude connections aren't affected.
+
+For developers: `services/secondStep` holds the codes and the lock,
+`services/sessions.js` the two stages of a sign-in. After the password a
+session only holds `pending`, and `middleware/auth` accepts it once the second
+step is done. Authenticator secrets are encrypted with `ENCRYPTION_KEY`, and
+recovery codes are stored as keyed hashes, so changing that key means everyone
+sets up again (use the command above).
+
 **Password resets.** When an administrator sets a new password for someone,
 that person is signed out everywhere at once.
 

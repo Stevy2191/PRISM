@@ -1,5 +1,5 @@
 const request = require('supertest');
-const { resetData, closeDb, models } = require('../integration/helpers');
+const { resetData, closeDb, models, useTestAuthenticator } = require('../integration/helpers');
 const { makeAdmin, makeTech } = require('../integration/fixtures');
 const {
   ISSUER, CALLBACK, pkce, register, authorize, consentId, authorizeParams,
@@ -55,6 +55,8 @@ it('turn on, connect from Claude, see it, revoke it', async () => {
   await page.getByLabel(/Username/i).fill('tina');
   await page.getByLabel(/^Password/i).fill('IntegrationPass!2026');
   await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+  await page.getByLabel('Code from your authenticator app').fill(await useTestAuthenticator('tina'));
+  await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('heading', { name: 'Connect Claude to PRISM?' }).waitFor();
   await page.getByText('claude.ai', { exact: true }).waitFor();
   await page.getByText(/only look/).waitFor();

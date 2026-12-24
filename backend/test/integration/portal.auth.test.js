@@ -5,7 +5,7 @@ jest.mock('../../src/services/emailSender', () => ({
 }));
 
 const {
-  resetData, closeDb, models,
+  resetData, closeDb, models, useTestAuthenticator,
 } = require('./helpers');
 const {
   makeWorld, makeContact, makeCompany, makeTech, setCompanyAccess, expectOk, waitFor,
@@ -202,7 +202,9 @@ it('signing out of the portal keeps the staff session', async () => {
   // One browser signed in as both.
   const both = await signedIn();
   const admin = w.admin.user;
-  const staffLogin = await both.post(`${API}/auth/login`).send({ username: admin.username, password: w.admin.password });
+  const code = await useTestAuthenticator(admin.username);
+  expectOk(await both.post(`${API}/auth/login`).send({ username: admin.username, password: w.admin.password }));
+  const staffLogin = await both.post(`${API}/auth/login/second-step`).send({ code });
   expect(staffLogin.status).toBe(200);
   expectOk(await both.get(`${API}/portal/me`));
   expectOk(await both.get(`${API}/auth/me`));

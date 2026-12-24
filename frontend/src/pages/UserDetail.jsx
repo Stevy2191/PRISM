@@ -595,6 +595,7 @@ function RolesPermissionsTab({ userId, onPermissionsChanged, readOnly = false })
 // ---- Profile tab ----
 
 function ProfileTab({ user, departments, onUpdate, canManageContractor }) {
+  const { user: me } = useAuth();
   // A local account's username can be changed by someone who edits users
   // (an administrator's only by an Owner: the page is read-only otherwise).
   // Directory and single sign-on accounts keep their provider's name.
@@ -666,6 +667,16 @@ function ProfileTab({ user, departments, onUpdate, canManageContractor }) {
     if (!pw) return;
     await onUpdate({ password: pw });
     alert('Password reset. The user must change it on next login.');
+  };
+
+  const resetSecondStep = async () => {
+    if (!window.confirm(`Clear ${user.displayName}'s second step? They are signed out, and set up a new one at their next sign-in.`)) return;
+    try {
+      await api.delete(`/users/${user.id}/second-step`);
+      alert('Second step cleared.');
+    } catch (err) {
+      alert(errMessage(err));
+    }
   };
 
   return (
@@ -788,6 +799,9 @@ function ProfileTab({ user, departments, onUpdate, canManageContractor }) {
         <div className="sm:col-span-2 flex justify-end gap-3">
           {user.isLocalAccount && (
             <button type="button" className="btn-secondary" onClick={resetPassword}>Reset password</button>
+          )}
+          {user.id !== me.id && (
+            <button type="button" className="btn-secondary" onClick={resetSecondStep}>Lost second step</button>
           )}
           <button type="submit" className="btn-primary" disabled={saving}>{saving ? 'Saving…' : 'Save'}</button>
         </div>

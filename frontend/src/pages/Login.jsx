@@ -1,17 +1,22 @@
 import { useEffect, useState } from 'react';
-import { useNavigate, useLocation, Navigate } from 'react-router-dom';
+import { useLocation, Navigate } from 'react-router-dom';
 import { IconEye, IconEyeOff } from '@tabler/icons-react';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '../context/SettingsContext';
 import api, { errMessage } from '../api/api';
 import Notice from '../components/ui/Notice';
+import CodeForm from '../components/signin/CodeForm';
+import AuthenticatorSetup from '../components/signin/AuthenticatorSetup';
+import RecoveryCodes from '../components/signin/RecoveryCodes';
 import ServiceConsolePanel from '../components/ServiceConsolePanel';
 
 const DEFAULT_BULLETS = ['Ticket & project tracking', 'Time logging & reports', 'AD & local auth', 'API access'];
+const TITLES = { code: 'Second step', setup: 'Set up your second step', recovery: 'Save your recovery codes' };
+const startAuthenticator = () => api.post('/auth/login/authenticator').then((r) => r.data);
+
 export default function Login() {
-  const { user, login, loading } = useAuth();
+  const { user, login, finishLogin, loading } = useAuth();
   const { settings } = useSettings();
-  const navigate = useNavigate();
   const location = useLocation();
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
@@ -19,6 +24,8 @@ export default function Login() {
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
+  const [step, setStep] = useState('password'); // password | code | setup | recovery
+  const [signedIn, setSignedIn] = useState(null); // held back until the recovery codes are saved
   const [ssoProviders, setSsoProviders] = useState([]);
 
   // Configured sign-on providers, if any. A failure here is not worth
@@ -48,19 +55,37 @@ export default function Login() {
     setError('');
     setSubmitting(true);
     try {
-      const loggedIn = await login(username, password);
-      if (loggedIn.mustChangePassword) {
-        navigate('/change-password', { replace: true });
-        return;
-      }
-      // Rely on the declarative <Navigate> render guard above rather than
-      // calling navigate() here — avoids a race where ProtectedRoute renders
-      // before setUser() propagates and bounces the user back to /login.
+      setStep(await login(username, password));
+      setPassword('');
     } catch (err) {
       setError(errMessage(err, 'Login failed'));
     } finally {
       setSubmitting(false);
     }
+  };
+
+  const startOver = () => {
+    setStep('password');
+    setPassword('');
+  };
+  // The time allowed for the second step ran out: back to the password.
+  const orStartOver = (request) => request.catch((err) => {
+    if (err.response?.data?.code !== 'SIGN_IN_ENDED') throw err;
+    startOver();
+    setError(errMessage(err));
+    return null;
+  });
+
+  const submitCode = async (body) => {
+    const res = await orStartOver(api.post('/auth/login/second-step', body));
+    if (res) await finishLogin(res.data);
+  };
+  const confirmSetup = async (body) => {
+    const res = await orStartOver(api.post('/auth/login/authenticator/confirm', body));
+    if (!res) return;
+    if (!res.data.recoveryCodes) { await finishLogin(res.data); return; }
+    setSignedIn(res.data);
+    setStep('recovery');
   };
 
   const detectCaps = (e) => {
@@ -79,9 +104,21 @@ export default function Login() {
       {/* Sign-in form */}
       <main className="flex flex-1 items-start justify-center px-5 py-8 md:items-center md:px-12">
         <div className="w-full max-w-[380px]">
-          <h1 className="mb-6 text-[28px] font-semibold tracking-tight text-navy-900">Sign in to {wordmark}</h1>
+          <h1 className="mb-6 text-[28px] font-semibold tracking-tight text-navy-900">{TITLES[step] || `Sign in to ${wordmark}`}</h1>
 
-          <form onSubmit={handleSubmit} className="space-y-4">
+          {step === 'code' && <CodeForm onSubmit={submitCode} />}
+          {step === 'setup' && (
+            <>
+              <p className="mb-4 text-sm text-navy-500">{wordmark} asks for this after your password.</p>
+              <AuthenticatorSetup start={startAuthenticator} confirm={confirmSetup} />
+            </>
+          )}
+          {step === 'recovery' && <RecoveryCodes codes={signedIn.recoveryCodes} onDone={() => finishLogin(signedIn)} />}
+          {(step === 'code' || step === 'setup') && (
+            <button type="button" onClick={startOver} className="min-h-[44px] w-full text-center text-sm text-navy-400 hover:text-navy-700">Start over</button>
+          )}
+
+          {step === 'password' && <form onSubmit={handleSubmit} className="space-y-4">
             {error && <Notice tone="bad">{error}</Notice>}
 
             <div>
@@ -155,8 +192,7 @@ export default function Login() {
               </>
             )}
 
-            <p className="pt-2 text-center text-xs text-navy-400">Secure session · enter your {wordmark} credentials</p>
-          </form>
+          </form>}
         </div>
       </main>
     </div>
