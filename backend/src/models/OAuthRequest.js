@@ -15,6 +15,8 @@ module.exports = (sequelize) => {
     resource: { type: DataTypes.STRING(1024), allowNull: false },
     userId: { type: DataTypes.INTEGER, allowNull: true },
     codeHash: { type: DataTypes.STRING(64), allowNull: true, unique: true },
+    // The connection the code made.
+    connectionId: { type: DataTypes.INTEGER, allowNull: true },
     expiresAt: { type: DataTypes.DATE, allowNull: false },
     usedAt: { type: DataTypes.DATE, allowNull: true },
   }, {

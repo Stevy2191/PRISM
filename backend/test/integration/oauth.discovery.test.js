@@ -2,7 +2,7 @@ const request = require('supertest');
 const {
   getApp, resetData, closeDb, models,
 } = require('./helpers');
-const { resolveClient } = require('../../src/services/oauth/clients');
+const { resolveClient, MAX_WAITING_CLIENTS } = require('../../src/services/oauth/clients');
 
 // MCP-O 2: how Claude finds PRISM's sign-in (RFC 9728, RFC 8414) and how an
 // app becomes a client: registered automatically (RFC 7591) or described by
@@ -80,6 +80,18 @@ describe('once an Owner turns it on', () => {
     const row = await models.OAuthClient.findOne({ where: { clientId: res.body.client_id } });
     expect(row.kind).toBe('dcr');
     expect(await models.AuditLog.count({ where: { action: 'oauth.client.register' } })).toBe(1);
+  });
+
+  it('keeps at most 200 apps waiting; those older than an hour make room', async () => {
+    const createdAt = (minutes) => new Date(Date.now() - minutes * 60000);
+    const reg = () => request(app()).post('/api/v1/oauth/register').send({ client_name: 'Claude', redirect_uris: [CALLBACK] });
+    await models.OAuthClient.bulkCreate(Array.from({ length: MAX_WAITING_CLIENTS }, (_, i) => ({
+      clientId: `waiting-${i}`, kind: 'dcr', name: 'X', redirectUris: [CALLBACK], createdAt: createdAt(i ? 5 : 90),
+    })), { silent: true });
+    expect((await reg()).status).toBe(201);
+    expect(await models.OAuthClient.findOne({ where: { clientId: 'waiting-0' } })).toBeNull();
+    const full = await reg();
+    expect([full.status, full.body.error]).toEqual([503, 'temporarily_unavailable']);
   });
 
   it('a local app (Claude Code) may use an http localhost redirect', async () => {

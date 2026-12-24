@@ -5,7 +5,7 @@
 const express = require('express');
 const { asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
-const { oauthLimiter } = require('../middleware/rateLimit');
+const { oauthLimiter, oauthRegisterLimiter } = require('../middleware/rateLimit');
 const { oauthConfig } = require('../services/oauth/config');
 const { registerClient, registrationResponse, ClientError } = require('../services/oauth/clients');
 const grants = require('../services/oauth/grants');
@@ -30,14 +30,14 @@ const whenOn = asyncHandler(async (req, res, next) => {
   return next();
 });
 
-router.post('/register', oauthLimiter, whenOn, asyncHandler(async (req, res) => {
+router.post('/register', oauthRegisterLimiter, whenOn, asyncHandler(async (req, res) => {
   try {
     const client = await registerClient(req.body || {});
     await writeAudit(req, 'oauth.client.register', 'OAuthClient', client.id, { name: client.name, redirectUris: client.redirectUris });
     res.set('Cache-Control', 'no-store');
     return res.status(201).json(registrationResponse(client));
   } catch (err) {
-    if (err instanceof ClientError) return oauthError(res, 400, err.error, err.message);
+    if (err instanceof ClientError) return oauthError(res, err.status, err.error, err.message);
     throw err;
   }
 }));

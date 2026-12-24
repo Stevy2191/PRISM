@@ -3,7 +3,7 @@
 const crypto = require('crypto');
 const { Op } = require('sequelize');
 const {
-  OAuthRequest, OAuthConnection, OAuthClient, User,
+  OAuthRequest, OAuthConnection, OAuthClient, User, sequelize,
 } = require('../../models');
 const { writeAudit } = require('../../middleware/audit');
 const { resolveClient } = require('./clients');
@@ -149,30 +149,43 @@ function freshTokens() {
 
 const invalidGrant = (why) => new GrantError('invalid_grant', why);
 
-// grant_type=authorization_code
+// grant_type=authorization_code. A code is good for one try: it is spent
+// whatever happens next, so a refusal is returned, not thrown, inside the
+// transaction. A second try means someone else has the code too, so the
+// connection it made ends (RFC 6749, 4.1.2). The lock on the row makes that
+// hold for two tries at the same moment.
 async function exchangeCode(body, config) {
   if (typeof body.code !== 'string' || !body.code) throw new GrantError('invalid_request', 'code is required');
-  const request = await OAuthRequest.findOne({
-    where: { codeHash: sha256(body.code) },
-    include: [{ model: OAuthClient, as: 'client' }],
-  });
-  if (!request || request.usedAt) throw invalidGrant('The code is not valid');
-  // Spent whatever happens next: a code is good for one try.
-  const [n] = await OAuthRequest.update({ usedAt: new Date() }, { where: { id: request.id, usedAt: null } });
-  if (!n) throw invalidGrant('The code is not valid');
-  if (request.expiresAt <= new Date()) throw invalidGrant('The code has expired');
-  if (request.client.clientId !== body.client_id) throw invalidGrant('The code was issued to another client');
-  if (body.redirect_uri !== request.redirectUri) throw invalidGrant('redirect_uri does not match the authorization request');
-  if (!verifyPkce(body.code_verifier, request.codeChallenge)) throw invalidGrant('code_verifier does not match');
-  if (!sameResource(body.resource, config)) throw new GrantError('invalid_target', `The only resource is ${config.resource}`);
-  const user = await User.findByPk(request.userId);
-  if (!user || !user.isActive) throw invalidGrant('The account is not active');
+  const result = await sequelize.transaction(async (transaction) => {
+    const request = await OAuthRequest.findOne({ where: { codeHash: sha256(body.code) }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!request) return { error: invalidGrant('The code is not valid') };
+    if (request.usedAt) return { error: invalidGrant('The code is not valid'), reused: request.connectionId };
+    await request.update({ usedAt: new Date() }, { transaction });
 
-  const t = freshTokens();
-  const connection = await OAuthConnection.create({
-    clientId: request.clientId, userId: user.id, scope: request.scope, resource: request.resource, ...t.fields,
+    const client = await OAuthClient.findByPk(request.clientId, { transaction });
+    if (request.expiresAt <= new Date()) return { error: invalidGrant('The code has expired') };
+    if (client.clientId !== body.client_id) return { error: invalidGrant('The code was issued to another client') };
+    if (body.redirect_uri !== request.redirectUri) return { error: invalidGrant('redirect_uri does not match the authorization request') };
+    if (!verifyPkce(body.code_verifier, request.codeChallenge)) return { error: invalidGrant('code_verifier does not match') };
+    if (!sameResource(body.resource, config)) return { error: new GrantError('invalid_target', `The only resource is ${config.resource}`) };
+    const user = await User.findByPk(request.userId, { transaction });
+    if (!user || !user.isActive) return { error: invalidGrant('The account is not active') };
+
+    const t = freshTokens();
+    const connection = await OAuthConnection.create({
+      clientId: request.clientId, userId: user.id, scope: request.scope, resource: request.resource, ...t.fields,
+    }, { transaction });
+    await request.update({ connectionId: connection.id }, { transaction });
+    return { t, connection, client };
   });
-  await writeAudit(asUser(user.id), 'oauth.connect', 'OAuthConnection', connection.id, { client: request.client.name });
+
+  if (result.error) {
+    const made = result.reused && await OAuthConnection.findByPk(result.reused);
+    if (made) await revokeConnection(made, 'code_reuse');
+    throw result.error;
+  }
+  const { t, connection, client } = result;
+  await writeAudit(asUser(connection.userId), 'oauth.connect', 'OAuthConnection', connection.id, { client: client.name });
   return tokenResponse(t.access.plaintext, t.refresh.plaintext, connection.scope);
 }
 

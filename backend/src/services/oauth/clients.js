@@ -8,18 +8,25 @@
 //   from any other host, which keeps PRISM from being pointed at internal
 //   addresses.
 const crypto = require('crypto');
-const { OAuthClient } = require('../../models');
+const { Op } = require('sequelize');
+const { OAuthClient, sequelize } = require('../../models');
 const { oauthConfig, hostAllowed, redirectAllowed } = require('./config');
 
 const CIMD_TIMEOUT_MS = 5000;
 const CIMD_MAX_BYTES = 64 * 1024;
 const CIMD_REFRESH_MS = 24 * 60 * 60 * 1000;
 const MAX_REDIRECTS = 10;
+// Apps that registered and never connected. An app connects within minutes, so
+// past the limit those older than an hour make room; when there are none, new
+// apps wait.
+const MAX_WAITING_CLIENTS = 200;
+const WAITING_MS = 60 * 60 * 1000;
 
 class ClientError extends Error {
-  constructor(error, description) {
+  constructor(error, description, status = 400) {
     super(description);
     this.error = error;
+    this.status = status;
   }
 }
 
@@ -33,6 +40,19 @@ function checkRedirects(uris, domains) {
   return uris.every((u) => typeof u === 'string' && u.length <= 1024 && redirectAllowed(u, domains));
 }
 
+const waitingClients = () => ({
+  kind: 'dcr',
+  id: { [Op.notIn]: sequelize.literal('(SELECT clientId FROM OAuthConnections)') },
+});
+
+async function makeRoom() {
+  if (await OAuthClient.count({ where: waitingClients() }) < MAX_WAITING_CLIENTS) return;
+  await OAuthClient.destroy({ where: { ...waitingClients(), createdAt: { [Op.lt]: new Date(Date.now() - WAITING_MS) } } });
+  if (await OAuthClient.count({ where: waitingClients() }) >= MAX_WAITING_CLIENTS) {
+    throw new ClientError('temporarily_unavailable', 'Too many apps are waiting to connect. Try again in an hour.', 503);
+  }
+}
+
 // RFC 7591: public clients only (PKCE, no secret).
 async function registerClient(body = {}) {
   const { allowedDomains } = await oauthConfig();
@@ -43,6 +63,7 @@ async function registerClient(body = {}) {
   if (!checkRedirects(body.redirect_uris, allowedDomains)) {
     throw new ClientError('invalid_redirect_uri', `Redirect URIs must be https on an allowed domain (${allowedDomains.join(', ')}), or http on localhost`);
   }
+  await makeRoom();
   return OAuthClient.create({
     clientId: crypto.randomBytes(24).toString('base64url'),
     kind: 'dcr',
@@ -127,5 +148,5 @@ async function resolveClient(clientId) {
 }
 
 module.exports = {
-  registerClient, registrationResponse, resolveClient, ClientError,
+  registerClient, registrationResponse, resolveClient, ClientError, MAX_WAITING_CLIENTS,
 };

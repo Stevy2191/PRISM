@@ -138,6 +138,12 @@ days. Until now, someone who used PRISM every day stayed signed in for good. A
 session still ends after 24 hours without use. People signed in now get 14 days
 from the update.
 
+**Claude connections.** A sign-in code that is used twice now ends the
+connection it made; that person connects Claude again. At most 200 apps can be
+registered and not yet connected.
+
+**Database:** migration 128 (which connection a sign-in code made).
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:
