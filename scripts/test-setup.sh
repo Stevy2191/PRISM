@@ -16,6 +16,7 @@ cp "$REPO/setup.sh" "$WORK/prism"
 cd "$WORK/prism"
 setup() { printf '%s\n' "$@" | PATH="$WORK/bin:$PATH" bash ./setup.sh >"$WORK/out" 2>&1 || { cat "$WORK/out"; fail "setup.sh stopped"; }; }
 umask 022
+unset DB_PASSWORD DB_ROOT_PASSWORD # they would win over .env
 
 # A new install: admin, made-up password, port, no Active Directory, plain HTTP.
 setup admin "" 18080 n 3
