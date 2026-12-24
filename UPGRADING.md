@@ -127,6 +127,12 @@ same time whether or not the username exists.
 **Database:** migration 126 (failed sign-ins and the lock on contacts; ends the
 unused invites of people who already have a password).
 
+**Single sign-on.** A sign-in now ends only in the browser that started it, and
+each SAML answer works once. Nothing to set up. Check that `PUBLIC_APP_URL` is
+the address people open: someone who starts at another address is moved to it.
+
+**Database:** migration 127 (who a SAML sign-in belongs to, until it finishes).
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

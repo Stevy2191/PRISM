@@ -71,6 +71,46 @@ describe('GET /sso/providers', () => {
   });
 });
 
+describe('where a sign-in starts and ends', () => {
+  it('ends only in the browser that started it', async () => {
+    const mine = request.agent(app());
+    const started = await mine.get(`/api/v1/sso/${provider.slug}/start`);
+    const url = new URL(started.headers.location);
+    idp.setNonce(url.searchParams.get('nonce'));
+    const back = `/api/v1/sso/${provider.slug}/callback?code=test-code&state=${encodeURIComponent(url.searchParams.get('state'))}`;
+
+    const other = request.agent(app());
+    expect((await other.get(back)).headers.location).toMatch(/ssoError=/);
+    expect((await other.get('/api/v1/auth/me')).status).toBe(401);
+    // Someone else's try doesn't spend it.
+    expect((await mine.get(back)).headers.location).toMatch(/\/dashboard$/);
+  });
+
+  it('works with two tabs open', async () => {
+    const agent = request.agent(app());
+    const first = new URL((await agent.get(`/api/v1/sso/${provider.slug}/start`)).headers.location);
+    await agent.get(`/api/v1/sso/${provider.slug}/start`);
+    idp.setNonce(first.searchParams.get('nonce'));
+    const res = await agent.get(`/api/v1/sso/${provider.slug}/callback?code=test-code&state=${encodeURIComponent(first.searchParams.get('state'))}`);
+    expect(res.headers.location).toMatch(/\/dashboard$/);
+  });
+
+  it('moves to the public address first, and only once', async () => {
+    process.env.PUBLIC_APP_URL = 'https://help.example.com';
+    try {
+      const start = `/api/v1/sso/${provider.slug}/start`;
+      const res = await request(app()).get(`${start}?returnTo=/tickets`).set('Host', '10.0.0.5:8080');
+      expect(res.headers.location).toBe(`https://help.example.com${start}?moved=1&returnTo=%2Ftickets`);
+      const again = await request(app()).get(`${start}?moved=1`).set('Host', '10.0.0.5:8080');
+      expect(new URL(again.headers.location).origin).toBe(idp.issuer);
+      const there = await request(app()).get(start).set('Host', 'help.example.com');
+      expect(new URL(there.headers.location).origin).toBe(idp.issuer);
+    } finally {
+      delete process.env.PUBLIC_APP_URL;
+    }
+  });
+});
+
 describe('OIDC login', () => {
   it('redirects to the identity provider with PKCE, state and nonce', async () => {
     const res = await request(app()).get(`/api/v1/sso/${provider.slug}/start`);

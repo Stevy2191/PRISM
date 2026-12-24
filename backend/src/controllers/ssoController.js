@@ -1,7 +1,7 @@
 // Single sign-on endpoints. These are the only unauthenticated routes that
 // can create a session, so each one is deliberate about what it trusts.
 const crypto = require('crypto');
-const { SsoProvider } = require('../models');
+const { SsoProvider, User } = require('../models');
 const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const { secureCookieBlocked, SESSION_COOKIE_BLOCKED_MESSAGE } = require('../middleware/sessionCookie');
@@ -53,21 +53,56 @@ const listPublicProviders = asyncHandler(async (req, res) => {
   });
 });
 
+// The sign-ins this browser has started, in its session: a sign-in only ends in
+// the browser where it began, so nobody can be handed someone else's. A few,
+// for people with more than one tab open.
+const MAX_STARTED = 5;
+function rememberStart(req, state) {
+  req.session.ssoStarted = [...(req.session.ssoStarted || []), state].slice(-MAX_STARTED);
+}
+function assertStartedHere(req, state) {
+  const started = req.session.ssoStarted || [];
+  if (typeof state !== 'string' || !started.includes(state)) {
+    throw new ApiError(400, 'This sign-in was not started in this browser, or has ended. Start again.', 'SSO_OTHER_BROWSER');
+  }
+  req.session.ssoStarted = started.filter((s) => s !== state);
+}
+
+// The provider sends people back to PUBLIC_APP_URL, so a sign-in started at
+// another address of PRISM (its IP address, plain HTTP) has to move there
+// first, or its session cookie won't be there at the end. Once only: a proxy
+// that hides the real address must not turn this into a loop.
+function movedToPublicAddress(req) {
+  if (!process.env.PUBLIC_APP_URL || req.query.moved) return null;
+  let host;
+  try { host = new URL(publicBaseUrl()).hostname; } catch { return null; }
+  if (req.hostname === host && !secureCookieBlocked(req)) return null;
+  const query = new URLSearchParams({ moved: '1' });
+  const returnTo = ssoService.safeReturnTo(req.query.returnTo);
+  if (returnTo) query.set('returnTo', returnTo);
+  return `${publicBaseUrl()}/api/v1/sso/${encodeURIComponent(req.params.slug)}/start?${query}`;
+}
+
 // GET /sso/:slug/start — begins an SP-initiated login.
 const start = asyncHandler(async (req, res) => {
   const provider = await ssoService.getEnabledProviderBySlug(req.params.slug);
+  const elsewhere = movedToPublicAddress(req);
+  if (elsewhere) return res.redirect(302, elsewhere);
+  if (secureCookieBlocked(req)) return failRedirect(res, SESSION_COOKIE_BLOCKED_MESSAGE);
   const callbackUrl = callbackUrlFor(provider);
   const returnTo = ssoService.safeReturnTo(req.query.returnTo);
 
   if (provider.protocol === 'oidc') {
     const { url, state, nonce, codeVerifier } = await oidc.buildAuthorizationRequest(provider, callbackUrl);
     await ssoService.createAuthRequest({ provider, state, nonce, codeVerifier, returnTo });
+    rememberStart(req, state);
     return res.redirect(302, url);
   }
 
   // SAML: our state travels as RelayState and comes back on the ACS POST.
   const state = crypto.randomBytes(24).toString('base64url');
   await ssoService.createAuthRequest({ provider, state, returnTo });
+  rememberStart(req, state);
   const { url } = await saml.buildAuthorizationRequest(provider, callbackUrl, state);
   return res.redirect(302, url);
 });
@@ -93,6 +128,7 @@ const oidcCallback = asyncHandler(async (req, res) => {
   let request;
   let user;
   try {
+    assertStartedHere(req, req.query.state);
     request = await ssoService.consumeAuthRequest(req.query.state, provider.id);
     const currentUrl = new URL(`${callbackUrlFor(provider)}${req.originalUrl.slice(req.originalUrl.indexOf('?'))}`);
     const profile = await oidc.completeAuthorization(provider, {
@@ -115,18 +151,36 @@ const oidcCallback = asyncHandler(async (req, res) => {
 // POST /sso/:slug/acs — SAML assertion consumer service.
 //
 // This arrives as a cross-site form POST, so the session cookie is absent
-// (sameSite=lax) and there is no CSRF token to check. RelayState is the only
-// context that survives, which is why login state is a single-use server-side
-// row keyed by it.
+// (sameSite=lax) and there is no CSRF token to check. It checks the message
+// and signs nobody in: the browser is sent on to /finish, a plain GET that does
+// carry the cookie.
 const samlAcs = asyncHandler(async (req, res) => {
+  const provider = await ssoService.getEnabledProviderBySlug(req.params.slug);
+
+  try {
+    const request = await ssoService.consumeAuthRequest(req.body?.RelayState, provider.id);
+    const profile = await saml.completeAuthorization(provider, callbackUrlFor(provider), req.body, request.state);
+    const user = await ssoService.resolveIdentity(provider, profile);
+    await request.update({ userId: user.id });
+    return res.redirect(303, `${publicBaseUrl()}/api/v1/sso/${provider.slug}/finish?state=${encodeURIComponent(request.state)}`);
+  } catch (err) {
+    if (err instanceof ApiError) return failRedirect(res, err.message);
+    throw err;
+  }
+});
+
+// GET /sso/:slug/finish — the end of a SAML sign-in, in the browser that
+// started it.
+const samlFinish = asyncHandler(async (req, res) => {
   const provider = await ssoService.getEnabledProviderBySlug(req.params.slug);
 
   let request;
   let user;
   try {
-    request = await ssoService.consumeAuthRequest(req.body?.RelayState, provider.id);
-    const profile = await saml.completeAuthorization(provider, callbackUrlFor(provider), req.body);
-    user = await ssoService.resolveIdentity(provider, profile);
+    assertStartedHere(req, req.query.state);
+    request = await ssoService.takeSignedIn(req.query.state, provider.id);
+    user = await User.findByPk(request.userId);
+    if (!user || !user.isActive) throw new ApiError(401, 'This account has been deactivated', 'ACCOUNT_DEACTIVATED');
   } catch (err) {
     if (err instanceof ApiError) return failRedirect(res, err.message);
     throw err;
@@ -152,6 +206,7 @@ module.exports = {
   start,
   oidcCallback,
   samlAcs,
+  samlFinish,
   samlMetadata,
   callbackUrlFor,
   publicBaseUrl,

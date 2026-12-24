@@ -2,6 +2,7 @@
 // SAML that are historically where implementations get breached: XML
 // signature verification, canonicalization, and the timestamp/audience
 // checks. Nothing here parses XML by hand.
+const crypto = require('crypto');
 const { SAML } = require('@node-saml/node-saml');
 const { ApiError } = require('../../middleware/error');
 const { decryptToken } = require('../../utils/tokenCrypto');
@@ -28,7 +29,11 @@ const DISPLAY_NAME_ATTRS = [
   'http://schemas.xmlsoap.org/ws/2005/05/identity/claims/name',
 ];
 
-function buildSaml(provider, { callbackUrl }) {
+// The id of our request, worked out from its state, so nothing more has to be
+// kept to know which request an answer belongs to.
+const requestIdFor = (state) => `_${crypto.createHash('sha256').update(state).digest('hex')}`;
+
+function buildSaml(provider, { callbackUrl, state }) {
   const config = provider.parsedConfig();
   if (!config.entryPoint || !config.idpCert) {
     throw new ApiError(500, `SSO provider "${provider.name}" is missing its sign-on URL or IdP certificate`, 'SSO_MISCONFIGURED');
@@ -52,10 +57,11 @@ function buildSaml(provider, { callbackUrl }) {
     // closes the class of attack where only the envelope is signed.
     wantAssertionsSigned: config.wantAssertionsSigned !== false,
     wantAuthnResponseSigned: config.wantAuthnResponseSigned !== false,
-    // InResponseTo is validated against our own request id by ssoService's
-    // single-use state row, so node-saml's separate in-memory cache is not
-    // needed and would not survive a restart anyway.
+    // completeAuthorization checks InResponseTo itself, in the signed
+    // assertion. node-saml's own check needs a cache, and accepts an assertion
+    // that names no request.
     validateInResponseTo: 'never',
+    ...(state ? { generateUniqueId: () => requestIdFor(state) } : {}),
     acceptedClockSkewMs: Number.isFinite(Number(config.clockSkewMs)) ? Number(config.clockSkewMs) : 5000,
     audience: config.audience || config.issuer || callbackUrl,
     disableRequestedAuthnContext: config.disableRequestedAuthnContext !== false,
@@ -63,11 +69,10 @@ function buildSaml(provider, { callbackUrl }) {
 }
 
 // Returns the redirect URL for an SP-initiated login. The state value travels
-// as RelayState, which the IdP echoes back to the ACS endpoint — the only
-// piece of our own context that survives the round-trip, since the session
-// cookie will not accompany a cross-site POST.
+// as RelayState, which the IdP echoes back to the ACS endpoint; its answer
+// also names the request's id.
 async function buildAuthorizationRequest(provider, callbackUrl, state) {
-  const saml = buildSaml(provider, { callbackUrl });
+  const saml = buildSaml(provider, { callbackUrl, state });
   try {
     const url = await saml.getAuthorizeUrlAsync(state, undefined, {});
     return { url, state };
@@ -76,8 +81,18 @@ async function buildAuthorizationRequest(provider, callbackUrl, state) {
   }
 }
 
-// Verifies a POSTed SAMLResponse and returns a normalized profile.
-async function completeAuthorization(provider, callbackUrl, body) {
+// Whether the signed assertion answers the request made with this state. Read
+// from the assertion, never from the envelope around it, which may be unsigned.
+// Each state is redeemed once, so an assertion can't be used a second time.
+function answersRequest(profile, state) {
+  const confirmations = (profile.getAssertion?.()?.Assertion?.Subject?.[0]?.SubjectConfirmation || [])
+    .map((c) => c.SubjectConfirmationData?.[0]?.$?.InResponseTo);
+  return confirmations.length > 0 && confirmations.every((id) => id === requestIdFor(state));
+}
+
+// Verifies a POSTed SAMLResponse to the request made with `state`, and
+// returns a normalized profile.
+async function completeAuthorization(provider, callbackUrl, body, state) {
   const saml = buildSaml(provider, { callbackUrl });
 
   let result;
@@ -90,6 +105,10 @@ async function completeAuthorization(provider, callbackUrl, body) {
   const profile = result && result.profile;
   if (!profile) {
     throw new ApiError(401, `Sign-in with ${provider.name} returned no assertion`, 'SSO_ASSERTION_INVALID');
+  }
+
+  if (!answersRequest(profile, state)) {
+    throw new ApiError(401, `Sign-in with ${provider.name} failed: the answer belongs to another sign-in. Start again.`, 'SSO_ASSERTION_INVALID');
   }
 
   return profileToNormalized(profile, provider.parsedConfig());
