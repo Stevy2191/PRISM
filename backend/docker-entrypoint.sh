@@ -25,6 +25,9 @@ fi
 # Another command, such as restore.sh's: run it instead of the server.
 [ "$#" -gt 0 ] && exec "$@"
 
+# Settings problems are reported before anything touches the database.
+node -e "require('./src/config/validateEnv').validateEnv()"
+
 echo "[entrypoint] running database migrations..."
 
 attempt=0

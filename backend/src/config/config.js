@@ -9,7 +9,7 @@ const dialectModule = require('./mariadbDriver');
 
 const base = {
   username: process.env.DB_USER || 'prism',
-  password: process.env.DB_PASSWORD || 'changeme',
+  password: process.env.DB_PASSWORD,
   database: process.env.DB_NAME || 'prism',
   host: process.env.DB_HOST || 'mariadb',
   port: parseInt(process.env.DB_PORT, 10) || 3306,

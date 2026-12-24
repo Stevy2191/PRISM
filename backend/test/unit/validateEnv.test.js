@@ -1,7 +1,7 @@
 const { validateEnv, resolveTrustProxy, parseTrustProxy } = require('../../src/config/validateEnv');
 
 const GOOD_SECRET = 'a'.repeat(48);
-const check = (env) => validateEnv(env, { exitOnFailure: false });
+const check = (env) => validateEnv({ DB_PASSWORD: 'a-real-one', ...env }, { exitOnFailure: false });
 
 describe('validateEnv', () => {
   it('accepts a complete, non-placeholder configuration', () => {
@@ -36,9 +36,19 @@ describe('validateEnv', () => {
     const result = check({
       SESSION_SECRET: GOOD_SECRET,
       DB_PASSWORD: 'changeme',
+      DB_ROOT_PASSWORD: 'rootchangeme',
       BOOTSTRAP_LOCAL_PASSWORD: 'changeme',
     });
-    expect(result.problems).toHaveLength(2);
+    expect(result.problems).toHaveLength(3);
+  });
+
+  it.each([undefined, '', '  '])('refuses to start with no database password (%p)', (value) => {
+    const result = check({ SESSION_SECRET: GOOD_SECRET, DB_PASSWORD: value });
+    expect(result.problems.join(' ')).toMatch(/DB_PASSWORD is not set/);
+  });
+
+  it('allows no root password: an install may bring its own database', () => {
+    expect(check({ SESSION_SECRET: GOOD_SECRET }).ok).toBe(true);
   });
 
   it('requires a Secure cookie when the app advertises https', () => {
