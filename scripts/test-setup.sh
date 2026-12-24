@@ -39,6 +39,17 @@ setup n y
 grep -qx 'BOOTSTRAP_LOCAL_PASSWORD=' .env || fail "the password wasn't removed after a yes"
 grep -Eq '^DB_PASSWORD=[0-9a-f]{64}$' .env || fail "the database password was lost"
 
+# Run again while PRISM is up: its own port isn't "in use". Another program's is.
+printf '#!/bin/sh\necho "LISTEN 0 4096 0.0.0.0:18080 0.0.0.0:*"\n' >"$WORK/bin/ss"
+printf '#!/bin/sh\ncase "$*" in *"port frontend 80"*) echo 0.0.0.0:18080 ;; esac\n' >"$WORK/bin/docker"
+chmod +x "$WORK/bin/ss"
+setup n
+grep -qx 'APP_PORT=18080' .env || fail "a running PRISM was moved to another port"
+printf '#!/bin/sh\nexit 0\n' >"$WORK/bin/docker"
+setup n 18081
+grep -qx 'APP_PORT=18081' .env || fail "a port another program uses was kept"
+rm "$WORK/bin/ss" "$WORK/bin/docker"
+
 # The compose files need both database passwords.
 if docker compose version >/dev/null 2>&1; then
   for file in docker-compose.yml docker-compose.dev.yml; do
