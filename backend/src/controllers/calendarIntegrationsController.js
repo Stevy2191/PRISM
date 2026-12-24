@@ -161,11 +161,9 @@ const googleCallback = asyncHandler(async (req, res) => {
   delete req.session.calendarOAuthState;
 
   try {
-    const values = await getAllSettings();
     const tokens = await google.exchangeCodeForTokens({
       code,
-      clientId: values['integrations.googleClientId'],
-      clientSecret: values['integrations.googleClientSecret'],
+      ...await providerCredentials('google'),
       redirectUri: callbackUrl(req, 'google'),
     });
     const integration = await UserCalendarIntegration.create({
@@ -210,13 +208,10 @@ const microsoftCallback = asyncHandler(async (req, res) => {
   delete req.session.calendarOAuthState;
 
   try {
-    const values = await getAllSettings();
     const tokens = await microsoft.exchangeCodeForTokens({
       code,
-      clientId: values['integrations.microsoftClientId'],
-      clientSecret: values['integrations.microsoftClientSecret'],
+      ...await providerCredentials('microsoft'),
       redirectUri: callbackUrl(req, 'microsoft'),
-      tenantId: values['integrations.microsoftTenantId'],
     });
     const integration = await UserCalendarIntegration.create({
       userId: req.user.id,
