@@ -663,7 +663,7 @@ function ProfileTab({ user, departments, onUpdate, canManageContractor }) {
   };
 
   const resetPassword = async () => {
-    const pw = prompt(`Set a new temporary password for ${user.displayName} (min 8 chars).\nThey will be required to change it on next login.`);
+    const pw = prompt(`Set a new temporary password for ${user.displayName} (min 8 chars).\nThey will be required to change it on next login. Their API keys and Claude connections end now.`);
     if (!pw) return;
     await onUpdate({ password: pw });
     alert('Password reset. The user must change it on next login.');

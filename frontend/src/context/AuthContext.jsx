@@ -67,8 +67,8 @@ export function AuthProvider({ children }) {
     setPermissions(await fetchPermissions());
   };
 
-  const changePassword = async (currentPassword, newPassword) => {
-    const { data } = await api.post('/auth/change-password', { currentPassword, newPassword });
+  const changePassword = async (currentPassword, newPassword, endOtherAccess) => {
+    const { data } = await api.post('/auth/change-password', { currentPassword, newPassword, endOtherAccess });
     setUser(data.user);
     return data.user;
   };

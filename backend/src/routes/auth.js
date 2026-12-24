@@ -37,6 +37,7 @@ router.post('/second-step/recovery-codes', inBrowser, ctrl.requireConfirmed, ctr
 router.post('/logout', ctrl.logout);
 router.get('/me', authenticate, ctrl.me);
 router.get('/me/permissions', authenticate, ctrl.myPermissions);
+router.get('/me/other-access', authenticate, ctrl.otherAccess);
 // Forced/voluntary password change for local accounts. Authenticated, but not
 // behind the must-change-password guard (so users can actually change it).
 router.post('/change-password', passwordChangeLimiter, authenticate, ctrl.changePassword);

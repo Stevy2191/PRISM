@@ -1,7 +1,8 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import { errMessage } from '../api/api';
+import api, { errMessage } from '../api/api';
+import { otherAccessLabel } from '../utils/otherAccess';
 import Notice from '../components/ui/Notice';
 
 // Used both for the forced first-login change (mustChangePassword) and for a
@@ -15,7 +16,14 @@ export default function ChangePassword() {
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
 
+  const [otherAccess, setOtherAccess] = useState('');
+  const [endOtherAccess, setEndOtherAccess] = useState(false);
+
   const forced = mustChangePassword;
+
+  useEffect(() => {
+    api.get('/auth/me/other-access').then(({ data }) => setOtherAccess(otherAccessLabel(data))).catch(() => {});
+  }, []);
 
   const handleSubmit = async (e) => {
     e.preventDefault();
@@ -30,7 +38,7 @@ export default function ChangePassword() {
     }
     setSubmitting(true);
     try {
-      await changePassword(forced ? undefined : currentPassword, newPassword);
+      await changePassword(forced ? undefined : currentPassword, newPassword, endOtherAccess);
       navigate('/dashboard', { replace: true });
     } catch (err) {
       setError(errMessage(err));
@@ -108,6 +116,21 @@ export default function ChangePassword() {
               required
             />
           </div>
+
+          {otherAccess && (
+            <label className="flex cursor-pointer items-start gap-2.5 text-sm text-navy-700">
+              <input
+                type="checkbox"
+                className="mt-0.5 h-4 w-4 rounded border-navy-300 text-prism"
+                checked={endOtherAccess}
+                onChange={(e) => setEndOtherAccess(e.target.checked)}
+              />
+              <span>
+                Also end my {otherAccess}
+                <span className="block text-xs text-navy-400">Choose this if someone may know your password.</span>
+              </span>
+            </label>
+          )}
 
           <button type="submit" className="btn-primary h-11 w-full justify-center" disabled={submitting}>
             {submitting ? 'Saving…' : 'Update password'}

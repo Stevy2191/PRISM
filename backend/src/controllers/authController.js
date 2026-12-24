@@ -12,6 +12,7 @@ const { getAllSettings } = require('./settingsController');
 
 const { isOwner } = require('../services/ownership');
 const { destroyOtherSessionsForUser, signIn, startPending } = require('../services/sessions');
+const { countOtherAccess, endOtherAccess } = require('../services/otherAccess');
 const secondStep = require('../services/secondStep');
 const passkeys = require('../services/secondStep/passkeys');
 const { isLocked, recordFailedLogin, clearFailedLogins } = require('../services/loginLockout');
@@ -374,8 +375,15 @@ const me = asyncHandler(async (req, res) => {
   res.json({ user: await serializeUserWithFlags(req.user), mustChangePassword: req.user.mustChangePassword });
 });
 
+// GET /auth/me/other-access — how many API keys and Claude connections the
+// person has, for the choice when they change their password.
+const otherAccess = asyncHandler(async (req, res) => {
+  res.json(await countOtherAccess(req.user.id));
+});
+
 // POST /auth/change-password
-// Body: { currentPassword?, newPassword }
+// Body: { currentPassword?, newPassword, endOtherAccess? }
+// endOtherAccess: also end their API keys and Claude connections.
 // Local accounts only. When mustChangePassword is set (forced first-login change),
 // the current password is not required since the session is already authenticated.
 const changePassword = asyncHandler(async (req, res) => {
@@ -423,6 +431,7 @@ const changePassword = asyncHandler(async (req, res) => {
   // so a stolen pre-change session cannot outlive the password it was
   // obtained with.
   await destroyOtherSessionsForUser(user.id, req.sessionID);
+  if (req.body.endOtherAccess === true) await endOtherAccess(req, user.id);
   await signIn(req, user, req.session.secondStep, req.session.confirmedAt);
 
   res.json({ ok: true, user: await serializeUserWithFlags(user) });
@@ -438,7 +447,7 @@ const myPermissions = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  login, loginSecondStep, loginStartAuthenticator, loginConfirmAuthenticator, logout, me, changePassword, myPermissions,
+  login, loginSecondStep, loginStartAuthenticator, loginConfirmAuthenticator, logout, me, otherAccess, changePassword, myPermissions,
   loginOptions, loginPasskeyOptions, loginPasskey, loginNewPasskeyOptions, loginNewPasskey,
   confirmPasskeyOptions, removeAuthenticator, newPasskeyOptions, addPasskey, removePasskey,
   mySecondStep, confirmSecondStep, requireConfirmed, startAuthenticator, confirmAuthenticator, renewRecoveryCodes,

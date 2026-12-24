@@ -144,6 +144,11 @@ registered and not yet connected.
 
 **Database:** migration 128 (which connection a sign-in code made).
 
+**Password resets.** When an administrator sets a new password for someone,
+that person's API keys and Claude connections now end too. Before resetting an
+account whose API key an integration uses, plan a new key. People changing their
+own password can choose to end theirs.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

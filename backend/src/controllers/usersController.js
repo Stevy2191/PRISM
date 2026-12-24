@@ -21,6 +21,7 @@ const { settleAccountRoles } = require('../services/accountRoles');
 const { computeDisplayName } = require('../utils/userDisplay');
 const { normalizePhone, normalizeExtension } = require('../utils/phone');
 const { validWorkHours } = require('../services/workload/capacity');
+const { endOtherAccess } = require('../services/otherAccess');
 const { validatePassword, describeProblems } = require('../utils/passwordPolicy');
 const { getAllSettings } = require('./settingsController');
 const { destroyOtherSessionsForUser } = require('../services/sessions');
@@ -493,6 +494,9 @@ const update = asyncHandler(async (req, res) => {
   // Whoever was signed in with the old password isn't any more (resetting
   // your own keeps the browser you did it in).
   if (changes.passwordHash) await destroyOtherSessionsForUser(user.id, user.id === req.user.id ? req.sessionID : undefined);
+  // Nor do their API keys and Claude connections work any more. For your own,
+  // the change-password page offers the choice.
+  if (changes.passwordHash && user.id !== req.user.id) await endOtherAccess(req, user.id);
   if (changes.username !== undefined) {
     await writeAudit(req, 'user.rename', 'User', user.id, { from: previousUsername, to: changes.username });
   }
