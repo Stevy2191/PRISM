@@ -1,14 +1,16 @@
-// The second step of signing in: a code from an authenticator app, or a
-// recovery code. Always on for accounts that sign in to PRISM with a password.
+// The second step of signing in: a code from an authenticator app, a passkey
+// (passkeys.js), or a recovery code. Always on for accounts that sign in to
+// PRISM with a password.
 const crypto = require('crypto');
 const {
-  UserSecondStep, UserRecoveryCode, sequelize,
+  User, UserSecondStep, UserRecoveryCode, UserPasskey, sequelize,
 } = require('../../models');
 const { ApiError } = require('../../middleware/error');
 const { writeAudit } = require('../../middleware/audit');
 const { encryptToken, decryptToken } = require('../../utils/tokenCrypto');
 const { destroyOtherSessionsForUser } = require('../sessions');
 const totp = require('./totp');
+const passkeys = require('./passkeys');
 
 const MAX_WRONG_CODES = 5;
 const LOCK_MINUTES = 15;
@@ -29,12 +31,26 @@ function newRecoveryCode() {
   return `${chars.slice(0, 4).join('')}-${chars.slice(4).join('')}`;
 }
 
-const hasSecondStep = async (userId) => !!(await UserSecondStep.findByPk(userId))?.totpSecret;
+// What the account has to do its second step with.
+async function methods(userId, transaction) {
+  return {
+    authenticator: !!(await UserSecondStep.findByPk(userId, { transaction }))?.totpSecret,
+    passkey: (await UserPasskey.count({ where: { userId }, transaction })) > 0,
+  };
+}
+async function hasSecondStep(userId) {
+  const has = await methods(userId);
+  return has.authenticator || has.passkey;
+}
 
 async function status(userId) {
   const row = await UserSecondStep.findByPk(userId);
   return {
     authenticator: row?.totpSecret ? { addedAt: row.totpAddedAt } : null,
+    passkeys: await UserPasskey.findAll({
+      where: { userId }, attributes: ['id', 'name', 'createdAt', 'lastUsedAt'], order: [['createdAt', 'ASC']],
+    }),
+    passkeyOrigin: passkeys.site()?.origin || null,
     recoveryCodesLeft: await UserRecoveryCode.count({ where: { userId, usedAt: null } }),
   };
 }
@@ -48,10 +64,17 @@ async function issueRecoveryCodes(userId, transaction) {
   return [...codes];
 }
 
+// The first second step comes with recovery codes; later ones don't (null).
+async function firstRecoveryCodes(userId, transaction) {
+  const left = await UserRecoveryCode.count({ where: { userId, usedAt: null }, transaction });
+  return left ? null : issueRecoveryCodes(userId, transaction);
+}
+
 // Counts the try before the code is checked, in one UPDATE, so codes sent at
 // the same time can't slip past the limit. A right code clears the count.
 // MariaDB sets the columns left to right: lockedUntil sees the new count.
-async function countTry(req, userId) {
+async function countTry(userId) {
+  await sequelize.query('INSERT IGNORE INTO UserSecondSteps (userId) VALUES (:userId)', { replacements: { userId } });
   const [result] = await sequelize.query(
     `UPDATE UserSecondSteps
         SET failedCodes = IF(lockedUntil IS NOT NULL, 1, failedCodes + 1),
@@ -88,7 +111,7 @@ async function useRecoveryCode(userId, code) {
 // Checks `{ code }` or `{ recoveryCode }`; throws unless it is right.
 // Returns which one it was.
 async function verify(req, userId, { code, recoveryCode } = {}) {
-  await countTry(req, userId);
+  await countTry(userId);
   const method = recoveryCode ? 'recovery_code' : 'authenticator';
   const ok = recoveryCode ? await useRecoveryCode(userId, recoveryCode) : await useAuthenticatorCode(userId, code);
   if (!ok) {
@@ -120,12 +143,49 @@ async function confirmAuthenticator(req, user, code) {
     await UserSecondStep.upsert({
       userId: user.id, totpSecret: encryptToken(secret), totpAddedAt: new Date(), totpLastStep: step, failedCodes: 0, lockedUntil: null,
     }, { transaction });
-    const left = await UserRecoveryCode.count({ where: { userId: user.id, usedAt: null }, transaction });
-    return left ? null : issueRecoveryCodes(user.id, transaction);
+    return firstRecoveryCodes(user.id, transaction);
   });
   delete req.session.newAuthenticator;
   await writeAudit(req, 'auth.authenticator_added', 'User', user.id, null);
   return codes;
+}
+
+// Saves a new passkey. Returns recovery codes the first time, else null.
+async function addPasskey(req, user, { response, name } = {}) {
+  const row = await passkeys.verifyRegistration(req, user, response, name);
+  const codes = await sequelize.transaction(async (transaction) => {
+    await UserPasskey.create(row, { transaction });
+    return firstRecoveryCodes(user.id, transaction);
+  });
+  await writeAudit(req, 'auth.passkey_added', 'User', user.id, { name: row.name });
+  return codes;
+}
+
+// Runs `remove`, unless it would leave the account without a second step. The
+// lock on the account's row makes two removals at once take turns.
+async function removeKeepingOne(userId, remove) {
+  await sequelize.transaction(async (transaction) => {
+    await User.findByPk(userId, { attributes: ['id'], lock: transaction.LOCK.UPDATE, transaction });
+    await remove(transaction);
+    const has = await methods(userId, transaction);
+    if (!has.authenticator && !has.passkey) {
+      throw new ApiError(400, 'Keep at least one passkey or an authenticator app', 'LAST_SECOND_STEP');
+    }
+  });
+}
+
+async function removePasskey(req, user, id) {
+  const passkey = await UserPasskey.findOne({ where: { id, userId: user.id } });
+  if (!passkey) throw new ApiError(404, 'Passkey not found', 'NOT_FOUND');
+  await removeKeepingOne(user.id, (transaction) => passkey.destroy({ transaction }));
+  await writeAudit(req, 'auth.passkey_removed', 'User', user.id, { name: passkey.name });
+}
+
+async function removeAuthenticator(req, user) {
+  await removeKeepingOne(user.id, (transaction) => (
+    UserSecondStep.update({ totpSecret: null, totpAddedAt: null, totpLastStep: null }, { where: { userId: user.id }, transaction })
+  ));
+  await writeAudit(req, 'auth.authenticator_removed', 'User', user.id, null);
 }
 
 async function renewRecoveryCodes(req, user) {
@@ -139,12 +199,13 @@ async function renewRecoveryCodes(req, user) {
 async function reset(userId) {
   await sequelize.transaction(async (transaction) => {
     await UserRecoveryCode.destroy({ where: { userId }, transaction });
+    await UserPasskey.destroy({ where: { userId }, transaction });
     await UserSecondStep.destroy({ where: { userId }, transaction });
   });
   await destroyOtherSessionsForUser(userId);
 }
 
 module.exports = {
-  hasSecondStep, status, verify, startAuthenticator, confirmAuthenticator, renewRecoveryCodes, reset,
+  methods, hasSecondStep, addPasskey, removePasskey, removeAuthenticator, status, verify, startAuthenticator, confirmAuthenticator, renewRecoveryCodes, reset,
   MAX_WRONG_CODES, LOCK_MINUTES,
 };

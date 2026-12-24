@@ -17,11 +17,22 @@ router.post('/login', loginLimiter, ctrl.login);
 router.post('/login/second-step', secondStepLimiter, ctrl.loginSecondStep);
 router.post('/login/authenticator', secondStepLimiter, ctrl.loginStartAuthenticator);
 router.post('/login/authenticator/confirm', secondStepLimiter, ctrl.loginConfirmAuthenticator);
+// Passkeys: instead of the password and second step, or as the second step.
+router.get('/login/options', ctrl.loginOptions);
+router.post('/login/passkey/options', secondStepLimiter, ctrl.loginPasskeyOptions);
+router.post('/login/passkey', secondStepLimiter, ctrl.loginPasskey);
+router.post('/login/new-passkey/options', secondStepLimiter, ctrl.loginNewPasskeyOptions);
+router.post('/login/new-passkey', secondStepLimiter, ctrl.loginNewPasskey);
 // Your own second step (Settings › You › Sign-in security).
 router.get('/second-step', inBrowser, ctrl.mySecondStep);
 router.post('/second-step/confirm', inBrowser, secondStepLimiter, ctrl.confirmSecondStep);
 router.post('/second-step/authenticator', inBrowser, ctrl.requireConfirmed, ctrl.startAuthenticator);
 router.post('/second-step/authenticator/confirm', inBrowser, secondStepLimiter, ctrl.requireConfirmed, ctrl.confirmAuthenticator);
+router.delete('/second-step/authenticator', inBrowser, ctrl.requireConfirmed, ctrl.removeAuthenticator);
+router.post('/second-step/confirm/passkey', inBrowser, secondStepLimiter, ctrl.confirmPasskeyOptions);
+router.post('/second-step/passkeys/options', inBrowser, ctrl.requireConfirmed, ctrl.newPasskeyOptions);
+router.post('/second-step/passkeys', inBrowser, secondStepLimiter, ctrl.requireConfirmed, ctrl.addPasskey);
+router.delete('/second-step/passkeys/:id', inBrowser, ctrl.requireConfirmed, ctrl.removePasskey);
 router.post('/second-step/recovery-codes', inBrowser, ctrl.requireConfirmed, ctrl.renewRecoveryCodes);
 router.post('/logout', ctrl.logout);
 router.get('/me', authenticate, ctrl.me);

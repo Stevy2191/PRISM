@@ -1,11 +1,15 @@
 import { useState } from 'react';
 import Notice from '../ui/Notice';
+import PasskeyButton from './PasskeyButton';
 import { errMessage } from '../../api/api';
 
 // Asks for the second step: a code from the authenticator app, or a recovery
 // code. `onSubmit` gets { code } or { recoveryCode } and throws if it's wrong.
-export default function CodeForm({ onSubmit, allowRecovery = true, submitLabel = 'Continue' }) {
-  const [recovery, setRecovery] = useState(false);
+// `methods` is what the account has; `onPasskey` asks for a passkey.
+export default function CodeForm({
+  onSubmit, allowRecovery = true, submitLabel = 'Continue', methods = { authenticator: true }, onPasskey,
+}) {
+  const [recovery, setRecovery] = useState(!methods.authenticator);
   const [value, setValue] = useState('');
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
@@ -29,8 +33,12 @@ export default function CodeForm({ onSubmit, allowRecovery = true, submitLabel =
     setError('');
   };
 
+  const passkey = methods.passkey && onPasskey && (
+    <PasskeyButton primary={!methods.authenticator} onClick={onPasskey}>Use a passkey</PasskeyButton>
+  );
   return (
     <form onSubmit={submit} className="space-y-4">
+      {!methods.authenticator && passkey}
       {error && <Notice tone="bad">{error}</Notice>}
       <div>
         <label className="label" htmlFor="second-step-code">
@@ -45,14 +53,15 @@ export default function CodeForm({ onSubmit, allowRecovery = true, submitLabel =
           maxLength={recovery ? 12 : 7}
           value={value}
           onChange={(e) => setValue(e.target.value)}
-          autoFocus
+          autoFocus={methods.authenticator}
           required
         />
       </div>
-      <button type="submit" disabled={busy} className="btn-primary h-11 w-full justify-center text-[15px]">
+      <button type="submit" disabled={busy} className={`${methods.authenticator || !passkey ? 'btn-primary' : 'btn-secondary'} h-11 w-full justify-center text-[15px]`}>
         {submitLabel}
       </button>
-      {allowRecovery && (
+      {methods.authenticator && passkey}
+      {allowRecovery && methods.authenticator && (
         <button type="button" onClick={swap} className="block min-h-[44px] w-full text-center text-sm text-[var(--color-accent)] hover:underline">
           {recovery ? 'Use your authenticator app' : 'Use a recovery code'}
         </button>

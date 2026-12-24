@@ -162,7 +162,7 @@ function searchUser(client, username, config) {
     const opts = {
       filter,
       scope: 'sub',
-      attributes: ['dn', config.displayNameAttr, 'cn', config.emailAttr, config.usernameAttr, 'userPrincipalName'],
+      attributes: ['dn', config.displayNameAttr, 'cn', config.emailAttr, config.usernameAttr, 'userPrincipalName', 'userAccountControl', 'accountExpires'],
     };
 
     client.search(config.baseDN, opts, (err, res) => {
@@ -366,6 +366,24 @@ async function authenticate(username, password) {
   }
 }
 
+// Whether the directory still lets this account sign in. For a passkey, which
+// never reaches the directory's own check: someone disabled or removed there
+// must not get in. Throws when the directory can't be asked.
+async function isAccountActive(username) {
+  const config = await resolveLdapConfig();
+  const client = createClient(config);
+  try {
+    await bind(client, config.bindDN, config.bindPassword);
+    const entry = await searchUser(client, username, config);
+    if (!entry || isAccountDisabled(attr(entry, 'userAccountControl'))) return false;
+    // 100 ns steps since 1601; 0 and the largest value both mean never.
+    const expires = BigInt(attr(entry, 'accountExpires') || 0);
+    return expires === 0n || expires === 0x7fffffffffffffffn || expires / 10000n - 11644473600000n > BigInt(Date.now());
+  } finally {
+    client.unbind(() => {});
+  }
+}
+
 // Env-only heuristic (legacy) — "not stubs" for an install that has never
 // touched the DB config at all. New installs (setup.sh since the unified-
 // login change) set LDAP_ENABLED explicitly; legacy .env files without it
@@ -483,7 +501,7 @@ async function testBind(config) {
 
 module.exports = {
   findByServiceName,
-  resolveLdapConfig, readLdapSettingsRows, authenticate, isConfigured, searchAllUsers, testBind,
+  resolveLdapConfig, readLdapSettingsRows, authenticate, isAccountActive, isConfigured, searchAllUsers, testBind,
   attr, attrAll, attrGuidHex, cnFromDn, isAccountDisabled,
   ATTR_DEFAULTS,
 };

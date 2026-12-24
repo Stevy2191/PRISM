@@ -28,7 +28,7 @@ async function setUp(username) {
 it('a right password alone does not sign anyone in', async () => {
   await createUser({ username: 'sam' });
   const { agent, res } = await withPassword('sam');
-  expect(res.body).toEqual({ secondStep: 'setup' });
+  expect(res.body).toMatchObject({ secondStep: 'setup' });
   expect((await agent.get(`${AUTH}/me`)).status).toBe(401);
   expect((await agent.get('/api/v1/tickets')).status).toBe(401);
   expect((await agent.post(`${AUTH}/change-password`).send({ newPassword: 'Another-Pass!2026' })).status).toBe(401);
@@ -48,7 +48,7 @@ it('the first sign-in sets up an authenticator app and shows recovery codes', as
   expect(JSON.stringify(codes)).not.toContain(done.body.recoveryCodes[0]);
 
   const next = await withPassword('sam');
-  expect(next.res.body).toEqual({ secondStep: 'code' });
+  expect(next.res.body).toMatchObject({ secondStep: 'code' });
   const signedIn = await next.agent.post(`${AUTH}/login/second-step`).send({ code: codeFor(secret) });
   expect(signedIn.status).toBe(200);
   expect((await next.agent.get(`${AUTH}/me`)).status).toBe(200);
@@ -163,7 +163,7 @@ describe('resetting a lost second step', () => {
     const sam = await createUserAndLogin({ username: 'sam' });
     expect((await admin.agent.delete(`/api/v1/users/${sam.user.id}/second-step`)).status).toBe(200);
     expect((await sam.agent.get(`${AUTH}/me`)).status).toBe(401);
-    expect((await withPassword('sam')).res.body).toEqual({ secondStep: 'setup' });
+    expect((await withPassword('sam')).res.body).toMatchObject({ secondStep: 'setup' });
     expect(await models.AuditLog.count({ where: { action: 'user.second_step_reset', entityId: sam.user.id } })).toBe(1);
   });
 

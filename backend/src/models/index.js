@@ -74,6 +74,7 @@ const SsoProvider = require('./SsoProvider')(sequelize);
 const SsoIdentity = require('./SsoIdentity')(sequelize);
 const UserSecondStep = require('./UserSecondStep')(sequelize);
 const UserRecoveryCode = require('./UserRecoveryCode')(sequelize);
+const UserPasskey = require('./UserPasskey')(sequelize);
 const SsoGroupMapping = require('./SsoGroupMapping')(sequelize);
 const SsoAuthRequest = require('./SsoAuthRequest')(sequelize);
 const SlaPolicy = require('./SlaPolicy')(sequelize);
@@ -173,6 +174,7 @@ const db = {
   SsoIdentity,
   UserSecondStep,
   UserRecoveryCode,
+  UserPasskey,
   SsoGroupMapping,
   SsoAuthRequest,
   WorkflowAction,
