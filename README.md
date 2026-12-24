@@ -342,6 +342,18 @@ Sessions are stored in MariaDB. Scripts and tools use an API key instead
 ([below](#api-keys-and-the-api)). Contacts sign in to their company's portal
 with a password from an invite link, or with Microsoft 365.
 
+**Wrong passwords.** After 10 wrong passwords in a row, a staff account is
+locked for 15 minutes, wherever the tries came from. The sign-in page only says
+the username or password is wrong, so nobody can find out which accounts exist.
+A right password starts the count over. To unlock someone sooner, set a new
+password under **Settings › People & access › Users** (local accounts). Each
+lock is in the audit log as `auth.lockout`. While a directory account is
+locked, PRISM doesn't try its password against Active Directory either. Single
+sign-on isn't affected.
+
+**Password resets.** When an administrator sets a new password for someone,
+that person is signed out everywhere at once.
+
 ---
 
 ## Single sign-on (SSO)

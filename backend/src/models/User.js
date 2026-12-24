@@ -2,10 +2,12 @@ const { DataTypes, Model } = require('sequelize');
 
 module.exports = (sequelize) => {
   class User extends Model {
-    // Never expose the password hash in API responses.
+    // Never expose the password hash or the lockout state in API responses.
     toJSON() {
       const values = { ...this.get() };
       delete values.passwordHash;
+      delete values.failedLogins;
+      delete values.lockedUntil;
       return values;
     }
   }
@@ -135,6 +137,9 @@ module.exports = (sequelize) => {
         allowNull: false,
         defaultValue: false,
       },
+      // Wrong passwords in a row, and the lock they lead to (services/loginLockout).
+      failedLogins: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+      lockedUntil: { type: DataTypes.DATE, allowNull: true },
       lastLogin: {
         type: DataTypes.DATE,
         allowNull: true,
