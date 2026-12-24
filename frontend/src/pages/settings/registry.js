@@ -8,7 +8,7 @@
 // section's pages at a time). slug is the ?section= value on Settings home;
 // icon is a name the menu maps to an icon.
 export const SECTIONS = [
-  { name: 'You', slug: 'you', icon: 'user', desc: 'Your own preferences.' },
+  { name: 'You', slug: 'you', icon: 'user', desc: 'Your own preferences and sign-in security.' },
   // Owner, 2026-11-14: Settings holds what applies everywhere; anything set
   // for one company (departments, sites, categories, SLA, support hours and
   // holidays, portal, surveys, devices) is on that company's page, your own
@@ -38,6 +38,7 @@ const OWNER = { permission: ['settings.manage_system'], owner: true };
 export const PAGES = [
   // You
   { id: 'preferences', group: 'You', name: 'Preferences', desc: 'Theme, timers and reminders', keywords: ['theme', 'dark mode', 'timer', 'reminder', 'notifications', 'profile', 'password', 'calendar'], path: '/settings/preferences', access: {}, width: 'narrow' },
+  { id: 'sign-in-security', group: 'You', name: 'Sign-in security', desc: 'Your authenticator app and recovery codes', keywords: ['two-step', '2fa', 'mfa', 'authenticator', 'recovery code', 'second step', 'phone'], path: '/settings/sign-in-security', access: {}, width: 'narrow' },
   { id: 'about', group: 'About', name: 'About PRISM', desc: 'Version, license, report a problem', keywords: ['version', 'license', 'bug', 'issue'], path: '/settings/about', access: {}, width: 'narrow' },
   // Your company (CS): one page for everything about your own company.
   { id: 'your-company', group: 'Your company', name: 'Your company', desc: 'Profile and sign-in page, departments, sites, categories and devices', keywords: ['logo', 'favicon', 'branding', 'time zone', 'timezone', 'login page', 'sign-in page', 'app name', 'organization name', 'department', 'default role', 'short code', 'site', 'categories', 'devices', 'agent', 'own company', 'internal'], path: '/settings/your-company', access: { permission: ['settings.manage_branding', 'settings.manage_system', 'people.manage_departments', 'companies.view'] }, width: 'wide' },

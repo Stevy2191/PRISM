@@ -52,11 +52,17 @@ export function AuthProvider({ children }) {
     return () => clearInterval(interval);
   }, [user, refreshPermissions]);
 
+  // The password only: nobody is signed in until the second step. Resolves to
+  // 'code', or 'setup' when the account has no second step yet.
   const login = async (username, password) => {
     const { data } = await api.post('/auth/login', { username, password });
-    setUser(data.user);
+    return data.secondStep;
+  };
+
+  // The second step went through: `signedIn` is what the server answered.
+  const finishLogin = async ({ user: signedInUser }) => {
+    setUser(signedInUser);
     setPermissions(await fetchPermissions());
-    return data.user;
   };
 
   const changePassword = async (currentPassword, newPassword) => {
@@ -84,6 +90,7 @@ export function AuthProvider({ children }) {
     hasPermission,
     hasAnyPermission,
     login,
+    finishLogin,
     logout,
     changePassword,
     refresh,

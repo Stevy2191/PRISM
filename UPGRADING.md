@@ -22,6 +22,12 @@ does it. People who aren't administrators can't change their own department.
 Someone who can't hand out the System Technician role has to pick a department
 with a default role when they create an account. Nothing to do.
 
+**Signing in takes a second step.** After the password, everyone enters a code
+from an authenticator app. After this update everyone signs in again once and
+sets it up, so tell people first and check that the server's clock is right.
+Single sign-on users, API keys and Claude connections aren't affected. If
+nobody can sign in, see *Second step* in the README.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

@@ -26,6 +26,18 @@ const loginLimiter = rateLimit({
   message: { error: true, message: 'Too many login attempts, please try again later', code: 'RATE_LIMITED' },
 });
 
+// Second-step codes: 30 per 15 minutes per IP. The lock per account
+// (services/secondStep) is what stops guessing.
+const secondStepStore = new MemoryStore();
+const secondStepLimiter = rateLimit({
+  store: secondStepStore,
+  windowMs: 15 * 60 * 1000,
+  max: 30,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { error: true, message: 'Too many attempts, please try again later', code: 'RATE_LIMITED' },
+});
+
 // POST /survey/:token — fully public, unauthenticated. 5 submissions per
 // hour per IP.
 const surveyStore = new MemoryStore();
@@ -319,13 +331,13 @@ const oauthLimiter = rateLimit({
 });
 
 function resetRateLimits() {
-  [loginStore, surveyStore, payStore, contactsImportStore, apiKeyCreateStore, passwordChangeStore, globalStore, ssoStore,
+  [loginStore, secondStepStore, surveyStore, payStore, contactsImportStore, apiKeyCreateStore, passwordChangeStore, globalStore, ssoStore,
     portalLoginStore, portalForgotStore, portalGlobalStore, agentEnrollStore, agentHeartbeatStore, agentInventoryStore, agentTrayTicketStore, agentReadStore, agentDownloadStore, secretRevealStore, installStore, agentTrayFileStore, agentTrayFileIpStore, agentTrayReplyStore, oauthStore]
     .forEach((store) => store.resetAll && store.resetAll());
 }
 
 module.exports = {
-  loginLimiter, surveySubmitLimiter, payLimiter, contactsImportLimiter, globalLimiter,
+  loginLimiter, secondStepLimiter, surveySubmitLimiter, payLimiter, contactsImportLimiter, globalLimiter,
   apiKeyCreateLimiter, passwordChangeLimiter, ssoLimiter, resetRateLimits,
   portalLoginLimiter, portalForgotLimiter, portalGlobalLimiter, agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, secretRevealLimiter, installLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter, oauthLimiter,
 };

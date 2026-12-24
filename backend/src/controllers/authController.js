@@ -10,7 +10,8 @@ const { validatePassword, describeProblems } = require('../utils/passwordPolicy'
 const { getAllSettings } = require('./settingsController');
 
 const { isOwner } = require('../services/ownership');
-const { destroyOtherSessionsForUser } = require('../services/sessions');
+const { destroyOtherSessionsForUser, signIn, startPending } = require('../services/sessions');
+const secondStep = require('../services/secondStep');
 const { isLocked, recordFailedLogin, clearFailedLogins } = require('../services/loginLockout');
 
 const primaryRoleInclude = [{ model: Role, as: 'primaryRole' }];
@@ -22,21 +23,6 @@ async function serializeUserWithFlags(user) {
     || !!(await TeamMember.findOne({ where: { userId: user.id, isLead: true } }));
   // isOwner: the screens show the Owner-only settings and controls (the server decides).
   return { ...user.toJSON(), canLogTimeForOthers, isOwner: await isOwner(user) };
-}
-
-
-// Issue a brand-new session id for the authenticated user. Express-session
-// reuses the existing id by default, so an attacker who could plant a session
-// cookie in someone's browser (a shared kiosk, a network position on a plain
-// HTTP deployment, XSS on an adjacent origin) still held a valid handle on
-// that session after the victim logged in — classic session fixation. The
-// pre-login session is destroyed and replaced, so any previously-known id is
-// worthless.
-function regenerateSession(req) {
-  return new Promise((resolve, reject) => {
-    if (!req.session || typeof req.session.regenerate !== 'function') return resolve();
-    return req.session.regenerate((err) => (err ? reject(err) : resolve()));
-  });
 }
 
 
@@ -69,13 +55,105 @@ const login = asyncHandler(async (req, res) => {
   // Checked after the password, so it tells nothing to someone guessing.
   if (secureCookieBlocked(req)) throw new ApiError(500, SESSION_COOKIE_BLOCKED_MESSAGE, 'SESSION_COOKIE_BLOCKED');
 
-  await regenerateSession(req);
-  req.session.userId = user.id;
-  req.user = user;
-  await user.update({ lastLogin: new Date(), ...clearFailedLogins });
-  await writeAudit(req, 'auth.login', 'User', user.id, { method });
+  await user.update(clearFailedLogins);
+  await startPending(req, user, method);
+  res.json({ secondStep: (await secondStep.hasSecondStep(user.id)) ? 'code' : 'setup' });
+});
 
-  res.json({ user: await serializeUserWithFlags(user), mustChangePassword: user.mustChangePassword });
+// The account whose password was just given, waiting for its second step.
+const PENDING_MINUTES = 10;
+async function pendingUser(req) {
+  const pending = req.session?.pending;
+  const fresh = pending && Date.now() - pending.at < PENDING_MINUTES * 60 * 1000;
+  const user = fresh ? await User.findByPk(pending.userId, { include: primaryRoleInclude }) : null;
+  if (!user || !user.isActive) throw new ApiError(401, 'This sign-in has ended. Start again.', 'SIGN_IN_ENDED');
+  return user;
+}
+
+async function finishSignIn(req, user, how) {
+  const { method } = req.session.pending;
+  await signIn(req, user, how);
+  await user.update({ lastLogin: new Date() });
+  await writeAudit(req, 'auth.login', 'User', user.id, { method, secondStep: how });
+  return { user: await serializeUserWithFlags(user), mustChangePassword: user.mustChangePassword };
+}
+
+// POST /auth/login/second-step
+// Body: { code } or { recoveryCode }
+const loginSecondStep = asyncHandler(async (req, res) => {
+  const user = await pendingUser(req);
+  if (!(await secondStep.hasSecondStep(user.id))) {
+    throw new ApiError(409, 'Set up your second step first', 'SECOND_STEP_SETUP');
+  }
+  const how = await secondStep.verify(req, user.id, req.body);
+  res.json(await finishSignIn(req, user, how));
+});
+
+// First sign-in: setting up the second step. Refused once one exists, or a
+// password alone would be enough to replace it.
+async function pendingUserWithoutSecondStep(req) {
+  const user = await pendingUser(req);
+  if (await secondStep.hasSecondStep(user.id)) {
+    throw new ApiError(409, 'This account already has a second step', 'SECOND_STEP_EXISTS');
+  }
+  return user;
+}
+
+const appName = async () => (await getAllSettings())['branding.appName'];
+
+// POST /auth/login/authenticator
+const loginStartAuthenticator = asyncHandler(async (req, res) => {
+  const user = await pendingUserWithoutSecondStep(req);
+  res.json(secondStep.startAuthenticator(req, user, await appName()));
+});
+
+// POST /auth/login/authenticator/confirm
+// Body: { code }
+const loginConfirmAuthenticator = asyncHandler(async (req, res) => {
+  const user = await pendingUserWithoutSecondStep(req);
+  const recoveryCodes = await secondStep.confirmAuthenticator(req, user, req.body?.code);
+  res.json({ ...(await finishSignIn(req, user, 'authenticator')), recoveryCodes });
+});
+
+// The signed-in person's own second step. Changing it needs a code entered in
+// the last few minutes, so an unattended browser can't be used to replace it.
+const CONFIRM_MINUTES = 5;
+
+const mySecondStep = asyncHandler(async (req, res) => {
+  res.json({ ...(await secondStep.status(req.user.id)), byProvider: req.session.secondStep === 'provider' });
+});
+
+// POST /auth/second-step/confirm
+// Body: { code } or { recoveryCode }
+const confirmSecondStep = asyncHandler(async (req, res) => {
+  await secondStep.verify(req, req.user.id, req.body);
+  req.session.confirmedAt = Date.now();
+  res.json({ ok: true });
+});
+
+// Middleware for the routes that change it.
+function requireConfirmed(req, res, next) {
+  if (req.session.secondStep === 'provider') {
+    return next(new ApiError(400, 'Your sign-on provider handles your second step', 'SECOND_STEP_BY_PROVIDER'));
+  }
+  if (!(Date.now() - req.session.confirmedAt < CONFIRM_MINUTES * 60 * 1000)) {
+    return next(new ApiError(403, 'Enter a code to continue', 'CONFIRM_SECOND_STEP'));
+  }
+  return next();
+}
+
+const startAuthenticator = asyncHandler(async (req, res) => {
+  res.json(secondStep.startAuthenticator(req, req.user, await appName()));
+});
+
+const confirmAuthenticator = asyncHandler(async (req, res) => {
+  const recoveryCodes = await secondStep.confirmAuthenticator(req, req.user, req.body?.code);
+  await destroyOtherSessionsForUser(req.user.id, req.sessionID);
+  res.json({ recoveryCodes });
+});
+
+const renewRecoveryCodes = asyncHandler(async (req, res) => {
+  res.json({ recoveryCodes: await secondStep.renewRecoveryCodes(req, req.user) });
 });
 
 // Try local first (by username or email), then fall back to AD if configured.
@@ -259,8 +337,7 @@ const changePassword = asyncHandler(async (req, res) => {
   // so a stolen pre-change session cannot outlive the password it was
   // obtained with.
   await destroyOtherSessionsForUser(user.id, req.sessionID);
-  await regenerateSession(req);
-  req.session.userId = user.id;
+  await signIn(req, user, req.session.secondStep, req.session.confirmedAt);
 
   res.json({ ok: true, user: await serializeUserWithFlags(user) });
 });
@@ -273,4 +350,7 @@ const myPermissions = asyncHandler(async (req, res) => {
   res.json({ permissions });
 });
 
-module.exports = { login, logout, me, changePassword, myPermissions };
+module.exports = {
+  login, loginSecondStep, loginStartAuthenticator, loginConfirmAuthenticator, logout, me, changePassword, myPermissions,
+  mySecondStep, confirmSecondStep, requireConfirmed, startAuthenticator, confirmAuthenticator, renewRecoveryCodes,
+};

@@ -80,7 +80,8 @@ describe('account lockout', () => {
     await createUser({ username: 'alice', roleName: ROLE.TECHNICIAN });
     await createUser({ username: 'bob', roleName: ROLE.TECHNICIAN });
     await failTimes(MAX_FAILED_LOGINS, 'alice');
-    const res = await signIn('bob');
+    const bob = await login('bob', PASSWORD);
+    const res = await bob.get('/api/v1/auth/me');
     expect(res.status).toBe(200);
     expect(res.body.user).not.toHaveProperty('failedLogins');
     expect(res.body.user).not.toHaveProperty('lockedUntil');

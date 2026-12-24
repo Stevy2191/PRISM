@@ -24,6 +24,7 @@ const { validWorkHours } = require('../services/workload/capacity');
 const { validatePassword, describeProblems } = require('../utils/passwordPolicy');
 const { getAllSettings } = require('./settingsController');
 const { destroyOtherSessionsForUser } = require('../services/sessions');
+const secondStep = require('../services/secondStep');
 const { clearFailedLogins } = require('../services/loginLockout');
 const {
   assertCanManageAccount, assertKeepsSystemAdmin, assertNotTheOwner, isOwner, isAdministrator, isTopRole, SYSTEM_ADMIN,
@@ -490,6 +491,20 @@ const update = asyncHandler(async (req, res) => {
   res.json({ user: fresh });
 });
 
+// DELETE /users/:id/second-step — someone lost their phone: they set up a new
+// second step at their next sign-in.
+const resetSecondStep = asyncHandler(async (req, res) => {
+  const user = await User.findByPk(req.params.id);
+  if (!user) throw new ApiError(404, 'User not found', 'NOT_FOUND');
+  if (user.id === req.user.id) {
+    throw new ApiError(400, 'Change your own second step under Settings › You › Sign-in security', 'VALIDATION_ERROR');
+  }
+  await assertCanChangeSignIn(req.user, user, 'Resetting this second step');
+  await secondStep.reset(user.id);
+  await writeAudit(req, 'user.second_step_reset', 'User', user.id, null);
+  res.json({ ok: true });
+});
+
 // PATCH /users/:id/preferences — self or admin. Timer behavior settings.
 const updatePreferences = asyncHandler(async (req, res) => {
   const id = parseInt(req.params.id, 10);
@@ -604,5 +619,5 @@ const updateWorkHours = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  list, create, get, update, remove, listAssignable, listDirectory, updatePreferences, updateWorkHours,
+  resetSecondStep, list, create, get, update, remove, listAssignable, listDirectory, updatePreferences, updateWorkHours,
 };

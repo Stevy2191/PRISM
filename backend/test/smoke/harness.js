@@ -6,6 +6,7 @@ const os = require('os');
 const path = require('path');
 const express = require('express');
 const { chromium } = require('playwright-core');
+const { useTestAuthenticator } = require('../integration/helpers');
 const { createApp, createSessionStore } = require('../../src/app');
 
 const DIST = path.join(__dirname, '../../../frontend/dist');
@@ -75,7 +76,9 @@ async function startSmoke() {
   // contextOptions: Playwright context options, e.g. { timezoneId }.
   async function pageAs(username, password = PASSWORD, contextOptions = {}) {
     const context = await browser.newContext({ baseURL: base, ...contextOptions });
-    const res = await context.request.post('/api/v1/auth/login', { data: { username, password } });
+    const code = await useTestAuthenticator(username);
+    let res = await context.request.post('/api/v1/auth/login', { data: { username, password } });
+    if (res.ok()) res = await context.request.post('/api/v1/auth/login/second-step', { data: { code } });
     if (!res.ok()) throw new Error(`smoke login failed for ${username}: ${res.status()}`);
     return context.newPage();
   }
