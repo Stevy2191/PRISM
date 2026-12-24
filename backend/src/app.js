@@ -16,6 +16,7 @@ const apiRoutes = require('./routes');
 const wellKnownRoutes = require('./routes/wellKnown');
 const { mcpHandler } = require('./mcp/endpoint');
 const { notFound, errorHandler } = require('./middleware/error');
+const { sessionAge } = require('./middleware/sessionAge');
 const { sameOriginWrites } = require('./middleware/sameOrigin');
 
 const SESSION_MAX_AGE_MS = 24 * 60 * 60 * 1000;
@@ -124,6 +125,8 @@ function createApp({ sessionStore } = {}) {
     if (!req.path.startsWith(PORTAL_API_PATH)) return res.status(404).json({ error: true, message: 'Not found', code: 'NOT_FOUND' });
     return portalSession(req, res, next);
   });
+
+  app.use(sessionAge);
 
   app.use('/api/v1', sameOriginWrites, apiRoutes);
 

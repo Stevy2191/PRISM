@@ -133,6 +133,11 @@ the address people open: someone who starts at another address is moved to it.
 
 **Database:** migration 127 (who a SAML sign-in belongs to, until it finishes).
 
+**Session length.** Everyone, staff and portal, signs in again at least every 14
+days. Until now, someone who used PRISM every day stayed signed in for good. A
+session still ends after 24 hours without use. People signed in now get 14 days
+from the update.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:
