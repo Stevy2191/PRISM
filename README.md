@@ -427,7 +427,8 @@ LDAP settings are read from environment variables:
 
 | Variable | Description | Example |
 |----------|-------------|---------|
-| `LDAP_URL` | Domain controller URL | `ldap://dc01.domain.local` (or `ldaps://…:636`) |
+| `LDAP_URL` | Domain controller URL. Plain `ldap://` works but sends passwords unencrypted | `ldaps://dc01.domain.local` |
+| `LDAP_CA_FILE` | Your certificate authority's certificate, when the domain controller's isn't from a public one | `./ldap-ca.crt` |
 | `LDAP_BASE_DN` | Search base | `DC=domain,DC=local` |
 | `LDAP_BIND_DN` | Service account DN used to search the directory | `CN=svc-prism,OU=Service Accounts,DC=domain,DC=local` |
 | `LDAP_BIND_PASSWORD` | Service account password | — |
@@ -437,6 +438,16 @@ LDAP settings are read from environment variables:
 with `LDAP_USER_FILTER`, then re-binds as that user's DN with the supplied password
 to verify the credentials. On success it syncs the user's `displayName`, `mail`,
 and `sAMAccountName` into the database.
+
+**Encryption.** The connection is encrypted unless you turn it off, and PRISM
+checks the domain controller's certificate. Most companies issue that
+certificate themselves (Active Directory Certificate Services). Then:
+
+1. Export your certificate authority's root certificate as Base-64 (PEM).
+2. Save it as `ldap-ca.crt` next to `docker-compose.yml`.
+3. Set `LDAP_CA_FILE=./ldap-ca.crt` in `.env` and run `docker compose up -d`.
+4. Use the controller's hostname, not its IP address, and choose **Test
+   connection** under **Settings › Sign-in & email › Directory**.
 
 You can review the effective (non-secret) LDAP configuration, and sync contacts
 from the directory, under **Settings › Sign-in & email › Directory**.

@@ -36,7 +36,7 @@ const get = asyncHandler(async (req, res) => {
   const db = await readLdapSettingsRows();
   const resolved = await resolveLdapConfig(db);
 
-  const useSSL = db['ldap.useSSL'] === 'true';
+  const useSSL = db['ldap.useSSL'] !== 'false';
   res.json({
     host: db['ldap.host'] || '',
     port: db['ldap.port'] ? Number(db['ldap.port']) : (useSSL ? 636 : 389),

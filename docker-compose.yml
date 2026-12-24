@@ -56,6 +56,7 @@ services:
     environment:
       DB_HOST: mariadb
       PORT: 3001
+      LDAP_CA_FILE: /etc/prism/ldap-ca.crt
       # The backend is reachable only through the frontend nginx service on
       # this network (no host port is published for it), and nginx sets
       # X-Forwarded-For. Trusting exactly one proxy hop lets rate limiting see
@@ -65,6 +66,9 @@ services:
       TRUST_PROXY: 1
     volumes:
       - uploads_data:/uploads
+      # The certificate authority to trust for Active Directory (.env); an
+      # empty file when it isn't set.
+      - ${LDAP_CA_FILE:-/dev/null}:/etc/prism/ldap-ca.crt:ro
 
   frontend:
     image: ghcr.io/stevy2191/prism-frontend:${IMAGE_TAG:-latest}
