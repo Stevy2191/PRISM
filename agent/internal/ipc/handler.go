@@ -9,6 +9,8 @@
 //	{"op":"home"}                                  → HomeAnswer
 //	{"op":"ticket","ticketId":…}                   → TicketAnswer
 //	{"op":"reply","ticketId":…,"body":…}           → ReplyAnswer
+//	{"op":"confirm","email":…}                     → ConfirmAnswer
+//	{"op":"confirm_check","code":…}                → ConfirmAnswer
 //
 // Who is asking comes from the operating system (the pipe client's token on
 // Windows), never from the message: a request's own "account", "upn" or
@@ -87,6 +89,9 @@ type Request struct {
 	// One of the person's own tickets from this computer, and a reply to it.
 	TicketID int64  `json:"ticketId"`
 	Body     string `json:"body"`
+	// Confirming who they are: the address to send a code to, and the code.
+	Email string `json:"email,omitempty"`
+	Code  string `json:"code,omitempty"`
 }
 
 // Notice is a help-desk notice for this computer's company.
@@ -117,9 +122,14 @@ type HomeTicket struct {
 }
 
 // HomeAnswer is the window's home and the tray's menu. Matched: the signed-in
-// person is one of the company's contacts (only then are there tickets).
+// person is confirmed here as one of the company's contacts (only then are
+// there tickets). Otherwise Confirm says how they can be: "code" (emailed) or
+// "helpdesk"; empty from an older PRISM. Email is their sign-in name, to
+// start the address with.
 type HomeAnswer struct {
 	Matched bool         `json:"matched"`
+	Confirm string       `json:"confirm,omitempty"`
+	Email   string       `json:"email,omitempty"`
 	Notices []Notice     `json:"notices"`
 	Tickets []HomeTicket `json:"tickets"`
 	Offline bool         `json:"offline"`
@@ -153,6 +163,14 @@ type TicketAnswer struct {
 // ReplyAnswer: Error "offline", "refused" (Message says why) or "invalid".
 type ReplyAnswer struct {
 	ID      int64  `json:"id,omitempty"`
+	Error   string `json:"error,omitempty"`
+	Message string `json:"message,omitempty"`
+}
+
+// ConfirmAnswer: OK when the code was sent, or was right. Error "offline",
+// "invalid" or "refused" (Message says why).
+type ConfirmAnswer struct {
+	OK      bool   `json:"ok"`
 	Error   string `json:"error,omitempty"`
 	Message string `json:"message,omitempty"`
 }
@@ -266,6 +284,10 @@ func (s *Server) Handle(ctx context.Context, id Identity, line []byte) any {
 		return s.ticket(ctx, id, req.TicketID)
 	case "reply":
 		return s.reply(ctx, id, req)
+	case "confirm":
+		return s.confirm(ctx, id, "/api/v1/agent/v1/tray/confirm", "email", req.Email)
+	case "confirm_check":
+		return s.confirm(ctx, id, "/api/v1/agent/v1/tray/confirm/check", "code", req.Code)
 	default:
 		return SubmitAnswer{Error: "invalid", Message: "Unknown request."}
 	}
@@ -490,7 +512,35 @@ func (s *Server) home(ctx context.Context, id Identity) HomeAnswer {
 	if a.Tickets == nil {
 		a.Tickets = []HomeTicket{}
 	}
+	if a.Confirm != "" {
+		a.Email = id.UPN
+	}
 	return a
+}
+
+// confirm asks PRISM to email a code, or checks one: the account is always
+// the asking user's own.
+func (s *Server) confirm(ctx context.Context, id Identity, path, field, value string) ConfirmAnswer {
+	p := s.prism()
+	if p == nil {
+		return ConfirmAnswer{Error: "offline"}
+	}
+	ctx, cancel := context.WithTimeout(ctx, WhoamiWait)
+	defer cancel()
+	in := map[string]any{"account": id.Account, field: strings.TrimSpace(value)}
+	var out map[string]any
+	if _, err := p.Do(ctx, http.MethodPost, path, in, &out); err != nil {
+		var e *client.Error
+		switch {
+		case errors.As(err, &e) && (e.Status == http.StatusTooManyRequests || e.Status == http.StatusBadRequest):
+			return ConfirmAnswer{Error: "invalid", Message: e.Message}
+		case client.Retryable(err):
+			return ConfirmAnswer{Error: "offline"}
+		default:
+			return ConfirmAnswer{Error: "refused", Message: "The help desk couldn't confirm you here. Contact the help desk another way."}
+		}
+	}
+	return ConfirmAnswer{OK: true}
 }
 
 // ticket: one of the person's tickets with its conversation.

@@ -62,6 +62,12 @@ async function enrollDevice(app, secret, extra = {}) {
   return agentClient(app, res.body.deviceId, keys);
 }
 
+// Marks an account on a device's computer as proven to be a contact.
+async function confirmPerson(device, account, contactId) {
+  const { confirmLink } = require('../../src/services/agent/trayIdentity'); // eslint-disable-line global-require
+  await confirmLink(device.deviceId, account, contactId, 'staff');
+}
+
 module.exports = {
-  makeKeys, canonical, sign, sha256hex, agentClient, enrollDevice,
+  makeKeys, canonical, sign, sha256hex, agentClient, enrollDevice, confirmPerson,
 };

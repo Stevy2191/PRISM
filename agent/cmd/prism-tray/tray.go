@@ -497,6 +497,22 @@ func runForm() {
 			answer("prismReplyDone", a)
 		}()
 	})
+	// Confirming who they are: a code to their email, then the code itself.
+	confirm := func(callback string, req ipc.Request) {
+		go func() {
+			var a ipc.ConfirmAnswer
+			if err := ipc.Call(req, &a, 30*time.Second); err != nil {
+				a = ipc.ConfirmAnswer{Error: "offline"}
+			}
+			answer(callback, a)
+		}()
+	}
+	_ = w.Bind("prismConfirmStart", func(email string) {
+		confirm("prismConfirmDone", ipc.Request{Op: "confirm", Email: email})
+	})
+	_ = w.Bind("prismCodeStart", func(code string) {
+		confirm("prismCodeDone", ipc.Request{Op: "confirm_check", Code: code})
+	})
 	// Capture my screen: the window steps out of the picture, the screen is
 	// read, and the window comes back with it attached.
 	_ = w.Bind("prismCaptureStart", func() {

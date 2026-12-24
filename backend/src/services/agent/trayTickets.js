@@ -24,7 +24,7 @@ const {
   loadTree, isEffectivelyActive, companyHasCategories, typeOf,
 } = require('../tickets/categories');
 const { getSystemActorUserId } = require('../inboundEmailService');
-const { resolveContact } = require('./trayIdentity');
+const { resolveContact, confirmedContact } = require('./trayIdentity');
 const { orgTimeZone } = require('../../utils/orgTime');
 const { portalOpen } = require('../portal/company');
 const { ticketNumberOf } = require('../tickets/numbers');
@@ -114,7 +114,8 @@ async function whoami(device, query) {
   const asset = await deviceAsset(device);
   const company = await Company.findByPk(asset.companyId, { attributes: ['id', 'name', 'status', 'portalEnabled', 'portalSlug'] });
   const [contact, desk] = await Promise.all([
-    resolveContact(device, asset, user),
+    // The name on file is only for someone confirmed here.
+    confirmedContact(device, asset, user),
     helpdesk(company),
   ]);
   let full = null;
@@ -169,10 +170,11 @@ function zoneOffsetMinutes(instant, timeZone) {
   return Math.round((asUTC - Math.floor(instant.getTime() / 60000) * 60000) / 60000);
 }
 
-function snapshotNote(snap, computer, timeZone = 'UTC') {
+function snapshotNote(snap, computer, timeZone = 'UTC', sender = null) {
   const s = snap && typeof snap === 'object' ? snap : {};
   const out = [`Health snapshot from ${computer}`];
   const add = (label, value) => { if (value) out.push(`${label}: ${value}`); };
+  add('Sender', sender);
   const os = s.os && typeof s.os === 'object' ? s.os : {};
   add('OS', [line(os.name, 100), line(os.version, 30), line(os.build, 30) && `(build ${line(os.build, 30)})`].filter(Boolean).join(' '));
   const up = num(s.uptimeSec);
@@ -188,7 +190,7 @@ function snapshotNote(snap, computer, timeZone = 'UTC') {
   // What the agent could read of: restart pending, network, battery,
   // antivirus, disk encryption. Labels and values are the agent's own words,
   // cleaned like every other line; a label can't pose as one of ours.
-  const ours = new Set(['os', 'uptime', 'memory in use', 'signed in', 'domain', 'directory', 'realm', 'ip addresses', 'agent version', 'taken']);
+  const ours = new Set(['sender', 'os', 'uptime', 'memory in use', 'signed in', 'domain', 'directory', 'realm', 'ip addresses', 'agent version', 'taken']);
   (Array.isArray(s.health) ? s.health : []).slice(0, 12).forEach((h) => {
     const label = (line(h && h.label, 40) || '').replace(/:/g, '');
     if (label && !ours.has(label.toLowerCase()) && !/^free on /i.test(label)) add(label, line(h && h.value, 200));
@@ -214,6 +216,7 @@ async function raiseTrayTicket(device, body, req) {
   const asset = await deviceAsset(device);
 
   const matched = await resolveContact(device, asset, user);
+  const confirmed = !!matched && matched.how === 'confirmed';
   const contact = matched ? await Contact.findByPk(matched.id) : await placeholderFor(asset.companyId);
   const raisedBy = `Raised from ${asset.name} by ${user.account || user.upn || 'an unknown user'}`;
   const fullDescription = matched ? (description || raisedBy) : [raisedBy, description].filter(Boolean).join('\n\n');
@@ -248,11 +251,12 @@ async function raiseTrayTicket(device, body, req) {
   // that account on this computer is (trayIdentity).
   if (user.account) await Ticket.update({ agentAccount: user.account.slice(0, 255) }, { where: { id: ticket.id }, hooks: false });
   await Comment.create({
-    body: snapshotNote(b.snapshot, asset.name, await orgTimeZone()), authorId: actorId, ticketId: ticket.id, type: 'comment_private',
+    body: snapshotNote(b.snapshot, asset.name, await orgTimeZone(), confirmed ? 'Confirmed' : 'Not confirmed on this computer'), authorId: actorId, ticketId: ticket.id, type: 'comment_private',
   });
   // Where the help desk's replies go, for the tray's "Ticket sent" screen:
-  // the matched contact's email; none for the placeholder.
-  return { ticketId: ticket.id, number: ticketNumberOf(ticket), replyTo: matched ? contact.email : null };
+  // the contact's email, once confirmed; otherwise nothing, so the answer
+  // doesn't say whether a sign-in name is on file.
+  return { ticketId: ticket.id, number: ticketNumberOf(ticket), replyTo: confirmed ? contact.email : null };
 }
 
 module.exports = {

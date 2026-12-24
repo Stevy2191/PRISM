@@ -81,6 +81,9 @@ select.fi{appearance:auto}
 .chip.on_hold{background:var(--surf2);color:var(--tx3);border:1px solid var(--bd)}
 .chip.done{background:var(--succ-bg);color:var(--succ-ink)}
 .empty{margin:0;padding:14px;border:1px dashed var(--bd2);border-radius:10px;color:var(--tx3);font-size:13px}
+.card{display:flex;flex-direction:column;gap:10px;padding:14px;border:1px solid var(--bd);border-radius:10px;background:var(--surf)}
+.card h3{margin:0;font-size:16px;font-weight:650}
+.code{height:48px;font-size:22px;letter-spacing:4px}
 .foot{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;margin-top:auto}
 #home,#ticket{flex:1;min-height:0}
 .thread{flex:1;min-height:120px;overflow-y:auto;display:flex;flex-direction:column;gap:8px;padding:2px}
@@ -122,10 +125,24 @@ select.fi{appearance:auto}
     <h2 id="t-home" class="pick">Help desk</h2>
     <div class="notices" id="notices" aria-label="Notices from the help desk"></div>
     <button class="btn primary big" type="button" id="new">+ New ticket</button>
-    <div>
+    <div id="mine-box">
       <div class="fl" id="mine-l">My open tickets</div>
       <ul class="tk" id="mine" aria-labelledby="mine-l" hidden></ul>
       <p class="empty" id="mine-none" hidden></p>
+    </div>
+    <div class="card" id="confirm" role="group" aria-labelledby="t-confirm" hidden>
+      <h3 id="t-confirm"></h3>
+      <p class="mut" id="cf-text" style="margin:0"></p>
+      <form id="cf-email-f" class="steps" autocomplete="off" novalidate hidden>
+        <div><label class="fl" for="cf-email">Work email</label><input id="cf-email" class="fi" type="email" maxlength="255"></div>
+        <button class="btn" type="submit" id="cf-send" style="justify-content:center">Email me a code</button>
+      </form>
+      <form id="cf-code-f" class="steps" autocomplete="off" novalidate hidden>
+        <div><label class="fl" for="cf-code">Code</label><input id="cf-code" class="fi code" inputmode="numeric" maxlength="7" autocomplete="one-time-code"></div>
+        <button class="btn primary" type="submit" id="cf-check" style="justify-content:center">Confirm</button>
+        <button class="btn link" type="button" id="cf-again" style="justify-content:center;height:32px">Send another code</button>
+      </form>
+      <p class="err" id="cf-err" role="alert" hidden></p>
     </div>
     <div class="foot">
       <p class="me">{{.Name}} · {{.Computer}}</p>
@@ -419,7 +436,7 @@ select.fi{appearance:auto}
       ticketId = a.ticketId;
       $('t-sent').textContent = 'Ticket ' + ticketNo(a.number) + ' sent';
       $('sent-sub').textContent = a.replyTo ? 'The help desk will reply by email to ' + a.replyTo + '.'
-        : (home.matched ? 'The help desk has it and will be in touch.' : "The help desk has it. They don't have you on file yet, so it won't show under My open tickets until they add you.");
+        : (home.matched || home.confirm ? 'The help desk has it and will be in touch.' : "The help desk has it. They don't have you on file yet, so it won't show under My open tickets until they add you.");
       var portal = document.body.dataset.portal;
       $('open').hidden = !portal; $('sent-portal').hidden = !portal;
       var missing = a.notAttached || [];
@@ -486,11 +503,55 @@ select.fi{appearance:auto}
     none.textContent = home.offline ? "Can't reach the help desk right now, so your tickets can't be shown. You can still write a ticket; it's kept until you're back online."
       : (home.matched ? 'You have no open tickets. Older ones are under Past tickets.'
         : "The help desk doesn't have you on file yet, so tickets can't be listed here. You can still send one.");
+    renderConfirm();
     $('all-wrap').hidden = !document.body.dataset.portal;
+    $('pick-sub').hidden = !home.matched && !!home.confirm;
     if (!document.body.dataset.portal) $('pick-sub').textContent = 'Your open tickets are on the left.';
     if (open && !$('ticket').hidden) markOpen(open.id);
     markSeen();
   }
+  // Tickets show only once the person is confirmed on this computer: with a
+  // code sent to their work email, or by the help desk.
+  var codeSent = false;
+  function renderConfirm() {
+    var need = !home.offline && !home.matched && !!home.confirm;
+    $('confirm').hidden = !need; $('mine-box').hidden = need;
+    if (!need) { codeSent = false; return; }
+    var byCode = home.confirm === 'code';
+    $('t-confirm').textContent = byCode && codeSent ? 'Enter your code' : 'See your tickets here';
+    $('cf-text').textContent = !byCode ? "Ask the help desk to confirm you on this computer. You can send a ticket without it."
+      : (codeSent ? 'If that email is on file, the code is on its way. It works for 10 minutes.'
+        : "Confirm once on this computer that it's you. We'll send a 6-digit code to your work email.");
+    $('cf-email-f').hidden = !byCode || codeSent; $('cf-code-f').hidden = !byCode || !codeSent;
+    if (!$('cf-email').value) $('cf-email').value = home.email || '';
+  }
+  function cfFail(a) {
+    $('cf-err').textContent = a && a.error === 'offline' ? "Can't reach the help desk right now. Try again once you're back online." : ((a && a.message) || 'That didn\'t work. Try again.');
+    $('cf-err').hidden = false;
+  }
+  $('cf-email-f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var email = $('cf-email').value.trim();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) { cfFail({ message: 'Enter your work email address.' }); $('cf-email').focus(); return; }
+    $('cf-err').hidden = true; $('cf-send').disabled = true;
+    new Promise(function (resolve) { window.prismConfirmDone = resolve; window.prismConfirmStart(email); }).then(function (a) {
+      $('cf-send').disabled = false;
+      if (!a || !a.ok) { cfFail(a); return; }
+      codeSent = true; $('cf-code').value = ''; renderConfirm(); $('cf-code').focus();
+    });
+  });
+  $('cf-code-f').addEventListener('submit', function (e) {
+    e.preventDefault();
+    var code = $('cf-code').value.replace(/\s+/g, '');
+    if (!/^\d{6}$/.test(code)) { cfFail({ message: 'Enter the 6-digit code from the email.' }); $('cf-code').focus(); return; }
+    $('cf-err').hidden = true; $('cf-check').disabled = true;
+    new Promise(function (resolve) { window.prismCodeDone = resolve; window.prismCodeStart(code); }).then(function (a) {
+      $('cf-check').disabled = false;
+      if (!a || !a.ok) { cfFail(a); $('cf-code').focus(); return; }
+      goHome(true);
+    });
+  });
+  $('cf-again').addEventListener('click', function () { codeSent = false; $('cf-err').hidden = true; renderConfirm(); $('cf-email').focus(); });
   function goHome(refresh) {
     show('home'); $('new').focus();
     if (!refresh) return;

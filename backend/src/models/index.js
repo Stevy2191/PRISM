@@ -67,6 +67,7 @@ const DashboardLayout = require('./DashboardLayout')(sequelize);
 const UserPreference = require('./UserPreference')(sequelize);
 const AgentNotice = require('./AgentNotice')(sequelize);
 const AgentUserLink = require('./AgentUserLink')(sequelize);
+const AgentConfirmCode = require('./AgentConfirmCode')(sequelize);
 const AdSyncLog = require('./AdSyncLog')(sequelize);
 const AdGroupMapping = require('./AdGroupMapping')(sequelize);
 const SsoProvider = require('./SsoProvider')(sequelize);
@@ -165,6 +166,7 @@ const db = {
   UserPreference,
   AgentNotice,
   AgentUserLink,
+  AgentConfirmCode,
   AdSyncLog,
   AdGroupMapping,
   SsoProvider,
