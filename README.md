@@ -602,6 +602,12 @@ prism/
 
 - **Attachments** are limited to 25 MB, scanned by ClamAV, and stored on the
   `uploads_data` volume.
+- **Incoming email:** handled emails move to the mailbox's **PRISM Processed**
+  folder. One that PRISM can't file after three tries moves to **PRISM Failed**,
+  and administrators are notified. To try it again, move it back to the inbox
+  and mark it unread. The **Email log** (on Settings › Sign-in & email › Email)
+  shows the reason.
+  Text too long to show on the ticket is attached whole as `full-message.txt`.
 - **Audit log:** every change writes who did what to what; see **Settings ›
   System › Audit log**.
 - **Sessions** are stored in MariaDB and survive restarts.

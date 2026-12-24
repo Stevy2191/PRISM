@@ -10,6 +10,12 @@ backend start.
 
 ## Unreleased
 
+**More dependable incoming email.** Each email is filed once. One that can't be
+filed is set aside after three tries in a **PRISM Failed** mailbox folder, and
+administrators are notified. Very long emails now become tickets, with the
+whole text attached. Migration 122 adds a small table and one notification
+type. Nothing to do.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:
