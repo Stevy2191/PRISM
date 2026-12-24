@@ -10,6 +10,12 @@ backend start.
 
 ## Unreleased
 
+**The sign-in page has a new background:** a split-flap board of made-up
+tickets, with your app name and tagline along the bottom. An uploaded logo
+shows in the sign-in card. The *Bullet points* setting under Your company is
+gone with the old panel. People whose device asks for less motion see a still
+board.
+
 **Signing in takes a second step.** After the password, everyone enters a code
 from an authenticator app or uses a passkey. After this update everyone signs
 in again once and sets it up, so tell people first and check that the server's
