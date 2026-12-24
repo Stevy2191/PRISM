@@ -478,7 +478,8 @@ if [[ "$SKIP_CONFIG" == true ]]; then
   APP_PORT="$(grep -E '^APP_PORT=' "$ENV_FILE" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
   APP_PORT="${APP_PORT:-80}"
 
-  if port_in_use "$APP_PORT"; then
+  # A PRISM that is running here already has the port: that's fine.
+  if port_in_use "$APP_PORT" && ! $COMPOSE port frontend 80 2>/dev/null | grep -q ":${APP_PORT}\$"; then
     warn "Port ${APP_PORT} (from existing .env) is already in use on this machine."
     choose_app_port "$APP_PORT"
     sed -i.bak -E "s/^APP_PORT=.*/APP_PORT=${APP_PORT}/" "$ENV_FILE" && rm -f "${ENV_FILE}.bak"
