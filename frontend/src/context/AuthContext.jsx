@@ -56,7 +56,7 @@ export function AuthProvider({ children }) {
   // 'code', or 'setup' when the account has no second step yet.
   const login = async (username, password) => {
     const { data } = await api.post('/auth/login', { username, password });
-    return data.secondStep;
+    return data;
   };
 
   // The second step went through: `signedIn` is what the server answered.

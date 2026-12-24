@@ -11,10 +11,11 @@ backend start.
 ## Unreleased
 
 **Signing in takes a second step.** After the password, everyone enters a code
-from an authenticator app. After this update everyone signs in again once and
-sets it up, so tell people first and check that the server's clock is right.
-Single sign-on users, API keys and Claude connections aren't affected. If
-nobody can sign in, see *Second step* in the README.
+from an authenticator app or uses a passkey. After this update everyone signs
+in again once and sets it up, so tell people first and check that the server's
+clock is right. Passkeys need an `https://` name in `PUBLIC_APP_URL`. Single
+sign-on users, API keys and Claude connections aren't affected. If nobody can
+sign in, see *Second step* in the README.
 
 **More dependable incoming email.** Each email is filed once. One that can't be
 filed is set aside after three tries in a **PRISM Failed** mailbox folder, and

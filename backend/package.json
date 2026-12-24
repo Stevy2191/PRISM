@@ -20,6 +20,7 @@
   },
   "dependencies": {
     "@node-saml/node-saml": "^5.1.0",
+    "@simplewebauthn/server": "^14.2.1",
     "bcryptjs": "^3.0.3",
     "connect-session-sequelize": "^8.0.6",
     "cors": "^2.8.5",

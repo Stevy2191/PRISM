@@ -357,13 +357,15 @@ locked, PRISM doesn't try its password against Active Directory either. Single
 sign-on isn't affected.
 
 **Second step.** After the password, everyone with a local or directory account
-enters a code from an authenticator app (any app works). It can't be turned
-off. The first sign-in sets it up: scan the QR code, enter a code, and save the
-10 recovery codes. Each recovery code works once, for when the phone is lost.
+enters a code from an authenticator app (any app works) or uses a passkey. It
+can't be turned off. The first sign-in sets it up: scan the QR code and enter a
+code, or create a passkey, then save the 10 recovery codes. Each recovery code
+works once, for when the phone is lost.
 Single sign-on users don't see this; the identity provider handles it.
 
-- Replace the app or get new recovery codes under **Settings › You › Sign-in
-  security**. PRISM asks for a code first.
+- Add or remove passkeys, replace the app or get new recovery codes under
+  **Settings › You › Sign-in security**. PRISM checks it's you first, and always
+  leaves you a passkey or an authenticator app.
 - Lost both? Someone who can edit users, and has at least the same
   access as that person, opens the account under **Settings ›
   People & access › Users** and picks **Lost second step** (an administrator's
@@ -376,7 +378,19 @@ Single sign-on users don't see this; the identity provider handles it.
 - After the update that added this, everyone signs in again once. API keys and
   Claude connections aren't affected.
 
+**Passkeys.** Anyone with a local or directory account can create passkeys and
+sign in with one: a face, fingerprint or device PIN instead of the password and
+the code.
+
+- PRISM needs an `https://` address with a name, not an IP address, in
+  `PUBLIC_APP_URL`. Passkeys belong to that name: change it, and everyone makes
+  new ones.
+- For a directory account, PRISM asks Active Directory at each passkey sign-in
+  whether the account is still there, enabled and not expired.
+- When single sign-on is required, passkeys follow the same rule as passwords.
+
 For developers: `services/secondStep` holds the codes and the lock,
+`passkeys.js` in it the passkeys (public keys only), and
 `services/sessions.js` the two stages of a sign-in. After the password a
 session only holds `pending`, and `middleware/auth` accepts it once the second
 step is done. Authenticator secrets are encrypted with `ENCRYPTION_KEY`, and
