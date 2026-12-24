@@ -22,6 +22,7 @@ const { startCsatScheduler } = require('./services/csatScheduler');
 const { startAssetAlertScheduler } = require('./services/assetAlertScheduler');
 const { startBillingScheduler } = require('./services/money/billingRun');
 const { startReminderScheduler } = require('./services/money/reminders');
+const { startBackupScheduler } = require('./services/backup/scheduler');
 const { startTimesheetScheduler } = require('./services/time/timesheets');
 const { startOAuthCleanup } = require('./services/oauth/cleanup');
 
@@ -120,6 +121,7 @@ async function start() {
     startBillingScheduler();
     startReminderScheduler();
     startTimesheetScheduler();
+    startBackupScheduler();
     startOAuthCleanup();
   } catch (err) {
     console.error('[prism] failed to start:', err);

@@ -66,6 +66,8 @@ services:
       TRUST_PROXY: 1
     volumes:
       - uploads_data:/uploads
+      # Nightly encrypted backups (see Backups in the README).
+      - ${BACKUP_FOLDER:-./backups}:/backups
       # The certificate authority to trust for Active Directory (.env); an
       # empty file when it isn't set.
       - ${LDAP_CA_FILE:-/dev/null}:/etc/prism/ldap-ca.crt:ro

@@ -89,7 +89,7 @@ jobs:
         run: npm test
 
   backend-image:
-    name: Backend image builds
+    name: Backend image, backup and restore
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -97,7 +97,11 @@ jobs:
 
       # Not pushed. Catches a native package that doesn't build on Alpine.
       - name: Build
-        run: docker buildx build --build-context mcp=./mcp ./backend
+        run: docker buildx build --load -t prism-backend-test --build-context mcp=./mcp ./backend
+
+      # One install's backup restored into another, both in Docker.
+      - name: Restore onto a second install
+        run: scripts/test-restore.sh prism-backend-test
 
   mcp:
     # The MCP server (mcp/): lets Claude work with PRISM through its API.

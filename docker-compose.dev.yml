@@ -67,6 +67,8 @@ services:
       # nginx are shared rather than per-client, which is fine for dev.
     volumes:
       - uploads_data:/uploads
+      # Nightly encrypted backups (see Backups in the README).
+      - ${BACKUP_FOLDER:-./backups}:/backups
     ports:
       - "3001:3001"
 

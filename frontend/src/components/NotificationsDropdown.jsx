@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   IconBell, IconMessageReply, IconUserCheck, IconAlertTriangle, IconMessageCircle,
-  IconHourglass, IconRefresh, IconBolt, IconEye, IconShieldExclamation, IconShieldOff, IconUserPlus, IconPlayerPlay, IconClock, IconPackage, IconMailX,
+  IconHourglass, IconRefresh, IconBolt, IconEye, IconShieldExclamation, IconShieldOff, IconUserPlus, IconPlayerPlay, IconClock, IconPackage, IconMailX, IconDatabaseOff,
 } from '@tabler/icons-react';
 import api from '../api/api';
 
@@ -18,6 +18,7 @@ const NOTIF_TYPE = {
   virus_blocked: { Icon: IconShieldExclamation, color: 'var(--color-danger)' },
   scanner_unavailable: { Icon: IconShieldOff, color: 'var(--color-warning)' },
   email_failed: { Icon: IconMailX, color: 'var(--color-danger)' },
+  backup_failed: { Icon: IconDatabaseOff, color: 'var(--color-danger)' },
   task_added: { Icon: IconUserPlus, color: 'var(--color-relation-accent)' },
   task_unblocked: { Icon: IconPlayerPlay, color: 'var(--color-success)' },
   budget_warning: { Icon: IconClock, color: 'var(--color-warning)' },
@@ -29,7 +30,7 @@ const NOTIF_TYPE = {
 };
 
 // Security alerts have no ticket; they open the page that explains them.
-const NOTIF_LINK = { virus_blocked: '/settings/system', scanner_unavailable: '/settings/system', email_failed: '/settings/email-log', stock_low: '/money?tab=stock', timesheet_due: '/timesheets', timesheet_submitted: '/timesheets', timesheet_rejected: '/timesheets' };
+const NOTIF_LINK = { backup_failed: '/settings/audit-log', virus_blocked: '/settings/system', scanner_unavailable: '/settings/system', email_failed: '/settings/email-log', stock_low: '/money?tab=stock', timesheet_due: '/timesheets', timesheet_submitted: '/timesheets', timesheet_rejected: '/timesheets' };
 
 function tint(color) {
   return `color-mix(in srgb, ${color} 18%, var(--color-bg))`;
