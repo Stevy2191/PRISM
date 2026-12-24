@@ -22,7 +22,7 @@ import { AssetsField } from './new/AssetsField';
 import { Dropzone } from './new/Dropzone';
 
 export default function TicketNew() {
-  const { isStaff, user, hasPermission } = useAuth();
+  const { isStaff, contactDepartmentIds, hasPermission } = useAuth();
   const { multiCompany } = useCompanySummary();
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
@@ -387,7 +387,7 @@ export default function TicketNew() {
                             className="input h-9 max-w-[10rem] text-sm"
                           >
                             <option value="">Select department…</option>
-                            {assignableContactDepartments(companyDepartments, user, hasPermission)
+                            {assignableContactDepartments(companyDepartments, contactDepartmentIds, hasPermission)
                               .map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                           </select>
                           <Button size="sm" variant="primary" onClick={handleAssignDepartment} disabled={!assignPrompt.deptId || assignPrompt.saving}>

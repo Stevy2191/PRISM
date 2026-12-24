@@ -4,7 +4,7 @@ const {
   Ticket, TimeEntry, User, Department, Comment, Project,
 } = require('../../models');
 const { asyncHandler } = require('../../middleware/error');
-const { getUserReportScope } = require('../../services/permissionService');
+const { getUserReportScope, departmentsFor } = require('../../services/permissionService');
 const { andWhere, companyFilterWhere } = require('../../services/recordScope');
 const { getTicketStatusBuckets } = require('../../services/statusBehavior');
 const {
@@ -30,7 +30,7 @@ async function buildTeamPerformanceReport(req) {
   if (scope === 'all') {
     if (deptId) userWhere.departmentId = deptId;
   } else if (scope === 'department') {
-    userWhere.departmentId = req.user.departmentId || -1; // no department -> match nothing, not everything
+    userWhere.departmentId = await departmentsFor(req.user, 'reports.view_department');
   } else {
     userWhere.id = req.user.id;
   }

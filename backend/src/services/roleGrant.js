@@ -12,7 +12,9 @@
 // role they hold, or grants a permission they don't hold themselves.
 const { Role, RoleCompanyAccess, UserRole } = require('../models');
 const { ApiError } = require('../middleware/error');
-const { isUnfenceable, getUserCompanyIds, resolveUserPermissions } = require('./permissionService');
+const {
+  isUnfenceable, getUserCompanyIds, resolveUserPermissions, departmentsFor,
+} = require('./permissionService');
 const { assertOwner, assertCanManageAccount } = require('./ownership');
 
 // Scope tiers: holding a broader one covers granting a narrower one.
@@ -83,28 +85,60 @@ async function assertCanSetLegacyRole(actor, legacyRole, targetUserId) {
 // Handing a role to someone (assigning it, choosing it for a new account,
 // making it a department's default): everything assertCanGrantRole checks,
 // and — unless the actor is the owner (System Administrator, user decision
-// 2026-10-11) — the role carries nothing more than the actor holds.
-async function assertCanHandOutRole(actor, role, targetUserId) {
+// 2026-10-11) — the role carries nothing more than the actor holds. For a role
+// that applies within one department, the actor's own department access must
+// reach that one.
+async function assertCanHandOutRole(actor, role, targetUserId, departmentId) {
   await assertCanGrantRole(actor, role, targetUserId);
   if (await isUnfenceable(actor)) return;
   const { RolePermission, Permission } = require('../models'); // eslint-disable-line global-require
   const rows = await RolePermission.findAll({
     where: { roleId: role.id, granted: true }, include: [{ model: Permission, as: 'permission', attributes: ['key'] }],
   });
-  await assertCanGrantPermissions(actor, rows.map((r) => r.permission?.key).filter(Boolean));
+  const keys = rows.map((r) => r.permission?.key).filter(Boolean);
+  await assertCanGrantPermissions(actor, keys);
+  const place = role.scope === 'department' ? role.departmentId ?? departmentId : null;
+  if (place && !(await coversDepartments(actor, keys, () => [Number(place)]))) {
+    throw new ApiError(403, 'You can only give this role for a department you have the same access in', 'FORBIDDEN');
+  }
 }
 
-// Whether everything `target` can do, `actor` can do too. "Department" access
-// means the holder's own department, so it only matches in the same one.
+const isDepartmentKey = (key) => key.endsWith('_department');
+
+// Whether the actor holds each department permission in `keys` (or its
+// organization-wide version) in every department `placesOf(key)` names.
+async function coversDepartments(actor, keys, placesOf) {
+  const held = await resolveUserPermissions(actor.id);
+  for (const key of keys.filter(isDepartmentKey)) {
+    if ((BROADER[key] || []).some((b) => held[b])) continue; // eslint-disable-line no-continue
+    /* eslint-disable no-await-in-loop */
+    const mine = held[key] ? await departmentsFor(actor, key) : [];
+    const theirs = (await placesOf(key)).filter((id) => id !== -1);
+    /* eslint-enable no-await-in-loop */
+    if (!held[key] || !theirs.every((id) => mine.includes(id))) return false;
+  }
+  return true;
+}
+
+// Whether everything `target` can do, `actor` can do too, "department" access
+// included: it has to reach the same departments.
 async function hasAccessOf(actor, target) {
   if (await isUnfenceable(actor)) return true;
   const [mine, theirs, myCompanies, theirCompanies] = await Promise.all([
     resolveUserPermissions(actor.id), resolveUserPermissions(target.id), getUserCompanyIds(actor), getUserCompanyIds(target),
   ]);
-  const sameDepartment = (actor.departmentId ?? null) === (target.departmentId ?? null);
-  const covers = (key) => (BROADER[key] || []).some((b) => !!mine[b] && (sameDepartment || !b.endsWith('_department')))
-    || (!!mine[key] && (sameDepartment || !key.endsWith('_department')));
-  if (!Object.keys(theirs).filter((key) => theirs[key]).every(covers)) return false;
+  const keys = Object.keys(theirs).filter((key) => theirs[key]);
+  if (!(await coversDepartments(actor, keys, (key) => departmentsFor(target, key)))) return false;
+  // Someone's own work is covered by the same permission, a wider one, or a
+  // department one that reaches the department they are in.
+  for (const key of keys.filter((k) => !isDepartmentKey(k) && !mine[k])) {
+    let covered = false;
+    for (const b of (BROADER[key] || []).filter((k) => mine[k])) {
+      // eslint-disable-next-line no-await-in-loop
+      covered ||= !isDepartmentKey(b) || (await departmentsFor(actor, b)).includes(target.departmentId);
+    }
+    if (!covered) return false;
+  }
   return myCompanies === null || (theirCompanies !== null && theirCompanies.every((id) => myCompanies.includes(id)));
 }
 

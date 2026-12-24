@@ -10,7 +10,9 @@ const {
   Timesheet, TimeEntry, User, SystemSettings, sequelize,
 } = require('../../models');
 const { ApiError } = require('../../middleware/error');
-const { hasPermission, activeUserIdsWithPermission, parseRecordId } = require('../permissionService');
+const {
+  hasPermission, activeUserIdsWithPermission, parseRecordId, departmentsFor,
+} = require('../permissionService');
 const { createNotification } = require('../notifications');
 const { orgToday, addDays } = require('../../utils/orgTime');
 
@@ -79,7 +81,9 @@ async function weekOf(userId, rawWeek) {
 async function approversFor(user) {
   const ids = await activeUserIdsWithPermission('money.timesheets.approve');
   const people = ids.length ? await User.findAll({ where: { id: ids.filter((id) => id !== user.id) }, attributes: ['id', 'departmentId'] }) : [];
-  const near = people.filter((p) => user.departmentId && p.departmentId === user.departmentId).map((p) => p.id);
+  const near = [];
+  // eslint-disable-next-line no-await-in-loop
+  for (const p of people) if ((await departmentsFor(p, 'money.timesheets.approve')).includes(user.departmentId)) near.push(p.id);
   if (near.length) return near;
   const out = [];
   for (const p of people) if (await hasPermission(p.id, EVERYONE)) out.push(p.id); // eslint-disable-line no-await-in-loop
@@ -109,7 +113,7 @@ async function submit(user, rawWeek) {
 async function scopeFor(actor) {
   if (await hasPermission(actor.id, EVERYONE)) return null;
   const me = await User.findByPk(actor.id, { attributes: ['departmentId'] });
-  return me && me.departmentId ? { departmentId: me.departmentId } : { id: -1 };
+  return { departmentId: await departmentsFor({ id: actor.id, departmentId: me?.departmentId }, 'money.timesheets.approve') };
 }
 
 async function pending(actor, { status = 'submitted' } = {}) {
@@ -128,7 +132,7 @@ async function pending(actor, { status = 'submitted' } = {}) {
 async function decide(actor, rawId, { approve, note }) {
   const scope = await scopeFor(actor);
   const sheet = await Timesheet.findByPk(parseRecordId(rawId) || 0, { include: [{ model: User, as: 'user', attributes: ['id', 'displayName', 'departmentId'] }] });
-  if (!sheet || !sheet.user || (scope && (scope.id === -1 || sheet.user.departmentId !== scope.departmentId))) throw notFound();
+  if (!sheet || !sheet.user || (scope && !scope.departmentId.includes(sheet.user.departmentId))) throw notFound();
   if (sheet.userId === actor.id) throw new ApiError(403, 'Someone else approves your own timesheet', 'FORBIDDEN');
   const why = typeof note === 'string' ? note.trim().slice(0, 1000) : '';
   if (!approve && !why) throw new ApiError(400, 'Say what needs changing', 'VALIDATION_ERROR');

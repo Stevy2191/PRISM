@@ -50,7 +50,7 @@ async function buildCustomerWaitingReport(req) {
   const assigneeId = parseAssigneeId(req.query);
   const companyWhere = await companyFilterWhere(req.user, req.query.companyId);
 
-  let where = ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere);
+  let where = await ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere);
   if (assigneeId) where = andWhere(where, { assigneeId });
   if (req.query.closedOnly === 'true') where = andWhere(where, { resolvedAt: { [Op.ne]: null } });
 

@@ -104,6 +104,10 @@ user can be limited to some companies.
 | **Department Staff** | Works tickets within one department |
 | **Read Only** | Views tickets, projects and people; no write access |
 
+A department role applies in the department chosen when it is given, which can
+be another one than the person's own. Give it twice for two departments. When
+someone moves to another department, their roles for the old one move with them.
+
 Roles are edited, and new ones added, under **Settings › People & access ›
 Roles & permissions**. The people you support are **Contacts**, not users;
 they sign in to their company's portal, never to PRISM itself.

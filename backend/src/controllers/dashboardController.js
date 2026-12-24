@@ -9,7 +9,7 @@ const { syncDerivedNotifications } = require('../services/notifications');
 const { getTicketStatusBuckets } = require('../services/statusBehavior');
 const { orgTimeZone, orgToday, todayInZone, addDays, zoneDayStart } = require('../utils/orgTime');
 const { computeProjectCompletion } = require('../services/projectCompletion');
-const { hasPermission, companyScopeWhere } = require('../services/permissionService');
+const { hasPermission, companyScopeWhere, departmentsFor } = require('../services/permissionService');
 const { andWhere, isEmpty, ticketScopeWhere } = require('../services/recordScope');
 const { slaFilterWhere, toSlaView } = require('../services/sla/slaView');
 const { ledgerCompanyWhere } = require('./reports/shared');
@@ -417,6 +417,15 @@ async function resolveDashboardScope(userId) {
   return { isSystemView, isDepartmentView };
 }
 
+// The departments a department dashboard covers: whose tickets, whose
+// projects, and whose people (either of those).
+async function dashboardDepartments(user) {
+  const [tickets, projects] = await Promise.all([
+    departmentsFor(user, 'tickets.view_department'), departmentsFor(user, 'projects.view_department'),
+  ]);
+  return { tickets, projects, people: [...new Set([...tickets, ...projects])] };
+}
+
 // GET /dashboard?userId= — everything the dashboard page needs in one round
 // trip. Modes:
 //   admin_system     — tickets.view_all or projects.view_all, no userId:
@@ -521,7 +530,7 @@ const get = asyncHandler(async (req, res) => {
 
   if (requestedUserId && isDepartmentView) {
     const targetCheck = await User.findByPk(requestedUserId, { attributes: ['id', 'departmentId'] });
-    if (!targetCheck || targetCheck.departmentId == null || targetCheck.departmentId !== req.user.departmentId) {
+    if (!targetCheck || !(await dashboardDepartments(req.user)).people.includes(targetCheck.departmentId)) {
       throw new ApiError(403, 'You can only view dashboards for users in your department', 'FORBIDDEN');
     }
   }
@@ -555,18 +564,18 @@ const get = asyncHandler(async (req, res) => {
   }
 
   if (isDepartmentView && !requestedUserId && !own) {
-    const deptId = req.user.departmentId || -1; // no department -> match nothing, not everything
-    const deptProjectWhere = { [Op.or]: [{ ownerDepartmentId: deptId }, { forDepartmentId: deptId }] };
+    const depts = await dashboardDepartments(req.user);
+    const deptProjectWhere = { [Op.or]: [{ ownerDepartmentId: depts.projects }, { forDepartmentId: depts.projects }] };
     const settings = await getAllSettings();
     const minResponses = Number(settings['csat.minTicketsToShowRating']) || 3;
     const [stats, projectHealth, workload, activity, teamHappiness, slaAtRisk, needsAttention] = await Promise.all([
-      systemStats(buckets, andWhere({ departmentId: deptId }, companyWhere)),
+      systemStats(buckets, andWhere({ departmentId: depts.tickets }, companyWhere)),
       projectHealthFor(andWhere(deptProjectWhere, companyWhere)),
-      teamWorkload(buckets, { departmentId: deptId }, companyWhere),
-      activityFeed(buckets, andWhere({ departmentId: deptId }, companyWhere), andWhere(deptProjectWhere, companyWhere)),
-      getTeamHappiness({ departmentId: deptId, companyWhere }),
-      slaAtRiskFor(buckets, andWhere({ departmentId: deptId }, andWhere(await ticketScopeWhere(req.user), companyWhere))),
-      needsAttentionFor(buckets, andWhere({ departmentId: deptId }, andWhere(await ticketScopeWhere(req.user), companyWhere))),
+      teamWorkload(buckets, { departmentId: depts.people }, companyWhere),
+      activityFeed(buckets, andWhere({ departmentId: depts.tickets }, companyWhere), andWhere(deptProjectWhere, companyWhere)),
+      getTeamHappiness({ departmentId: depts.people, companyWhere }),
+      slaAtRiskFor(buckets, andWhere({ departmentId: depts.tickets }, andWhere(await ticketScopeWhere(req.user), companyWhere))),
+      needsAttentionFor(buckets, andWhere({ departmentId: depts.tickets }, andWhere(await ticketScopeWhere(req.user), companyWhere))),
     ]);
     return res.json({
       mode: 'admin_department',
@@ -641,9 +650,9 @@ const activityMore = asyncHandler(async (req, res) => {
   if (isSystemView) {
     activity = await activityFeed(buckets, companyWhere, companyWhere, { offset });
   } else {
-    const deptId = req.user.departmentId || -1; // no department -> match nothing, not everything
-    const deptProjectWhere = { [Op.or]: [{ ownerDepartmentId: deptId }, { forDepartmentId: deptId }] };
-    activity = await activityFeed(buckets, andWhere({ departmentId: deptId }, companyWhere), andWhere(deptProjectWhere, companyWhere), { offset });
+    const depts = await dashboardDepartments(req.user);
+    const deptProjectWhere = { [Op.or]: [{ ownerDepartmentId: depts.projects }, { forDepartmentId: depts.projects }] };
+    activity = await activityFeed(buckets, andWhere({ departmentId: depts.tickets }, companyWhere), andWhere(deptProjectWhere, companyWhere), { offset });
   }
   res.json({ activity: activity.events, activityHasMore: activity.hasMore });
 });

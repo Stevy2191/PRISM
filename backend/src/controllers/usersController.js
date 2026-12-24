@@ -9,7 +9,7 @@ const { validEmailPrefs } = require('../services/email/notificationMail');
 const { parsePagination, paginated } = require('../utils/pagination');
 const { writeAudit, writeSystemAudit } = require('../middleware/audit');
 const {
-  invalidateUserPermissions, hasPermission, getUserCompanyIds, canAccessCompany, parseRecordId,
+  invalidateUserPermissions, hasPermission, getUserCompanyIds, canAccessCompany, parseRecordId, departmentsFor,
 } = require('../services/permissionService');
 const {
   assertCanHandOutRole, assertCanSetLegacyRole, assertCanGrantPermissions, assertCanChangeSignIn,
@@ -72,10 +72,25 @@ async function assignInitialRole(user, legacyRole, departmentId, assignedBy, cho
   await syncSeedRoleAssignment(user, legacyRole, assignedBy, transaction);
 }
 
+// Someone who moves to another department takes the roles they had for the old
+// one along. Roles given for a third department stay as they are.
+async function moveDepartmentRoles(user, from, transaction) {
+  const to = Number(user.departmentId) || null;
+  if (!from || from === to) return;
+  const rows = await UserRole.findAll({ where: { userId: user.id, departmentId: from }, transaction });
+  for (const row of rows) {
+    /* eslint-disable no-await-in-loop */
+    const twin = to && await UserRole.findOne({ where: { userId: user.id, roleId: row.roleId, departmentId: to }, transaction });
+    if (twin) await row.destroy({ transaction });
+    else await row.update({ departmentId: to }, { transaction });
+    /* eslint-enable no-await-in-loop */
+  }
+}
+
 // GET /users?scope=department|assignment — department scoping is opt-in via
 // ?scope=department (used by pages that manage/filter people BY department,
 // e.g. the User Management list and the dashboard's admin "Viewing" filter)
-// and is scoped to the caller's department unless they hold people.view_all.
+// and is scoped to the caller's departments unless they hold people.view_all.
 // The default (no scope param, or scope=assignment) always returns every
 // user regardless of department — department affects what tickets/projects
 // someone can SEE, never who can be assigned work, so any assignment-context
@@ -85,7 +100,7 @@ const list = asyncHandler(async (req, res) => {
   let where = {};
   if (req.query.scope === 'department') {
     const canViewAll = await hasPermission(req.user.id, 'people.view_all');
-    where = canViewAll ? {} : { departmentId: req.user.departmentId || -1 }; // no department -> match nothing, not everything
+    where = canViewAll ? {} : { departmentId: await departmentsFor(req.user, 'people.view_own_department') };
   }
   const { page, limit, offset } = parsePagination(req);
   const { rows, count } = await User.findAndCountAll({
@@ -239,7 +254,7 @@ const create = asyncHandler(async (req, res) => {
   if (choosesRoleId) {
     requestedRole = await Role.findByPk(roleId);
     if (!requestedRole) throw new ApiError(400, 'Role does not exist', 'VALIDATION_ERROR');
-    await assertCanHandOutRole(req.user, requestedRole);
+    await assertCanHandOutRole(req.user, requestedRole, undefined, departmentId);
   } else if (dept && dept.defaultRoleId) {
     const defaultRole = await Role.findByPk(dept.defaultRoleId);
     if (defaultRole) await assertCanHandOutRole(req.user, defaultRole);
@@ -469,7 +484,12 @@ const update = asyncHandler(async (req, res) => {
   }
 
   const previousUsername = user.username;
-  await user.update(changes).catch(rethrowIfUsernameTaken);
+  const previousDepartmentId = user.departmentId;
+  await sequelize.transaction(async (transaction) => {
+    await user.update(changes, { transaction }).catch(rethrowIfUsernameTaken);
+    if (changes.departmentId !== undefined) await moveDepartmentRoles(user, previousDepartmentId, transaction);
+  });
+  if (changes.departmentId !== undefined) invalidateUserPermissions(user.id);
   // Whoever was signed in with the old password isn't any more (resetting
   // your own keeps the browser you did it in).
   if (changes.passwordHash) await destroyOtherSessionsForUser(user.id, user.id === req.user.id ? req.sessionID : undefined);

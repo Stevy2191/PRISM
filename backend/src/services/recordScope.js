@@ -5,7 +5,7 @@
 const { Op } = require('sequelize');
 const { ProjectMember } = require('../models');
 const {
-  getUserTicketScope, getUserProjectScope, hasPermission, companyScopeWhere, parseRecordId,
+  getUserTicketScope, getUserProjectScope, hasPermission, departmentsFor, contactDepartments, companyScopeWhere, parseRecordId,
 } = require('./permissionService');
 
 function isEmpty(where) {
@@ -23,7 +23,7 @@ function andWhere(...parts) {
 async function ticketScopeWhere(user) {
   const [company, scope] = await Promise.all([companyScopeWhere(user), getUserTicketScope(user.id)]);
   let tier = {};
-  if (scope === 'department') tier = { [Op.or]: [{ departmentId: user.departmentId || -1 }, { assigneeId: user.id }] }; // no department -> match nothing, not everything
+  if (scope === 'department') tier = { [Op.or]: [{ departmentId: await departmentsFor(user, 'tickets.view_department') }, { assigneeId: user.id }] };
   else if (scope === 'own') tier = { assigneeId: user.id };
   return andWhere(company, tier);
 }
@@ -35,7 +35,7 @@ async function projectScopeWhere(user) {
   const memberIds = memberships.map((m) => m.projectId);
   let tier;
   if (scope === 'department') {
-    const dept = user.departmentId || -1; // no department -> match nothing, not everything
+    const dept = await departmentsFor(user, 'projects.view_department');
     const or = [{ ownerDepartmentId: dept }, { forDepartmentId: dept }];
     if (memberIds.length) or.push({ id: { [Op.in]: memberIds } });
     tier = { [Op.or]: or };
@@ -47,7 +47,7 @@ async function projectScopeWhere(user) {
 
 async function contactScopeWhere(user) {
   const [company, viewAll] = await Promise.all([companyScopeWhere(user), hasPermission(user.id, 'people.view_all')]);
-  return andWhere(company, viewAll ? {} : { departmentId: user.departmentId || -1 }); // no department -> match nothing, not everything
+  return andWhere(company, viewAll ? {} : { departmentId: await contactDepartments(user) });
 }
 
 // The viewer's company fence, narrowed to one company when a filter names

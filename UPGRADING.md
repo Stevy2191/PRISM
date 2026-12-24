@@ -110,6 +110,14 @@ new secret at Google or Microsoft and save it in PRISM.
 
 **Database:** migration 125 (encrypts the saved calendar app secrets).
 
+**Department roles apply in the department you choose.** A role given to
+someone for a department (Settings › People & access › Users) now gives access
+in that department, in lists, reports and dashboards too. Until now it counted
+in the person's own department instead. If you gave anyone a role for another
+department than their own, check after updating that they still have the access
+you want. Someone who hands out department roles needs the same access in that
+department.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

@@ -38,7 +38,7 @@ async function buildSlaComplianceReport(req) {
   const now = new Date();
 
   const tickets = await Ticket.findAll({
-    where: ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere),
+    where: await ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere),
     attributes: ['id', 'number', 'title', 'status', 'createdAt', 'assigneeId', 'departmentId', 'companyId'],
     include: [
       { model: TicketSla, as: 'sla', required: true },

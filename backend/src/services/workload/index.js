@@ -8,7 +8,7 @@ const {
   User, Ticket, Task, TaskAssignee, TaskStatus, Project, ProjectMember, Company, TeamMember, SystemSettings, sequelize,
 } = require('../../models');
 const { ticketScopeWhere, projectScopeWhere, andWhere } = require('../recordScope');
-const { resolveUserPermissions, getUserCompanyIds } = require('../permissionService');
+const { resolveUserPermissions, getUserCompanyIds, departmentsFor } = require('../permissionService');
 const { getTicketStatusBuckets, getProjectStatusBuckets } = require('../statusBehavior');
 const { peopleOn } = require('../projects/helpers');
 const { addDays, isoWeekday } = require('../projects/schedule');
@@ -17,7 +17,6 @@ const {
 } = require('./capacity');
 const { ticketNumberOf } = require('../tickets/numbers');
 
-const sameDept = (a, b) => a != null && b != null && a === b;
 const inList = (ids) => ({ [Op.in]: ids.length ? ids : [-1] });
 
 async function readSettings() {
@@ -70,14 +69,14 @@ async function openTaskStatusIds(scope) {
 // The viewer's real edit access, worked out from loaded rows. Mirrors
 // permissionService.canEditTicket / canEditProject (the record is already
 // known to be inside the viewer's view scope).
-function editRules(viewer, perms, nonHelperProjectIds) {
+function editRules(viewer, perms, nonHelperProjectIds, ticketDepts, projectDepts) {
   return {
     ticket: (t) => !!(perms['tickets.edit_all']
-      || (perms['tickets.edit_department'] && sameDept(t.departmentId, viewer.departmentId))
+      || (perms['tickets.edit_department'] && ticketDepts.includes(t.departmentId))
       || ((perms['tickets.edit_department'] || perms['tickets.edit_own']) && t.assigneeId === viewer.id)),
     project: (p) => {
       return !!(perms['projects.edit_all']
-        || (perms['projects.edit_department'] && (sameDept(p.ownerDepartmentId, viewer.departmentId) || sameDept(p.forDepartmentId, viewer.departmentId)))
+        || (perms['projects.edit_department'] && (projectDepts.includes(p.ownerDepartmentId) || projectDepts.includes(p.forDepartmentId)))
         || p.assignedToUserId === viewer.id || nonHelperProjectIds.has(p.id));
     },
   };
@@ -87,16 +86,17 @@ function editRules(viewer, perms, nonHelperProjectIds) {
 // open a project never gets its tasks in their row (their share is not theirs
 // to carry), whatever the viewer can see.
 async function loadReach(staff, projectIds, projects) {
-  const [permsList, companyList, members] = await Promise.all([
+  const [permsList, companyList, deptList, members] = await Promise.all([
     Promise.all(staff.map((p) => resolveUserPermissions(p.id))),
     Promise.all(staff.map((p) => getUserCompanyIds(p))),
+    Promise.all(staff.map((p) => departmentsFor(p, 'projects.view_department'))),
     projectIds.length && staff.length
       ? ProjectMember.findAll({ where: { projectId: projectIds, userId: staff.map((p) => p.id) }, attributes: ['projectId', 'userId'], raw: true })
       : [],
   ]);
   const memberOf = new Set(members.map((m) => `${m.userId}:${m.projectId}`));
   const byId = new Map(projects.map((p) => [p.id, p]));
-  const info = new Map(staff.map((p, i) => [p.id, { person: p, perms: permsList[i], companies: companyList[i] }]));
+  const info = new Map(staff.map((p, i) => [p.id, { perms: permsList[i], companies: companyList[i], departments: deptList[i] }]));
   const company = (userId, companyId) => {
     const i = info.get(userId);
     return !!i && (i.companies === null || i.companies.includes(companyId));
@@ -108,7 +108,7 @@ async function loadReach(staff, projectIds, projects) {
     if (i.perms['projects.view_all']) return true;
     const member = memberOf.has(`${userId}:${projectId}`);
     if (i.perms['projects.view_department']) {
-      return sameDept(pr.ownerDepartmentId, i.person.departmentId) || sameDept(pr.forDepartmentId, i.person.departmentId) || member;
+      return i.departments.includes(pr.ownerDepartmentId) || i.departments.includes(pr.forDepartmentId) || member;
     }
     return member;
   };
@@ -190,7 +190,10 @@ async function buildWorkload(viewer, {
   const companyName = new Map(companyRows.map((c) => [c.id, c.name]));
   const helpersOf = new Map();
   helperRows.forEach((h) => helpersOf.set(h.taskId, [...(helpersOf.get(h.taskId) || []), h.userId]));
-  const canEdit = editRules(viewer, viewerPerms, new Set(memberRows.map((m) => m.projectId)));
+  const canEdit = editRules(
+    viewer, viewerPerms, new Set(memberRows.map((m) => m.projectId)),
+    await departmentsFor(viewer, 'tickets.edit_department'), await departmentsFor(viewer, 'projects.edit_department')
+  );
   const projectById = new Map(projects.map((p) => [p.id, p]));
   const staffIds = new Set(staff.map((p) => p.id));
   const tasksOfTicket = new Map();

@@ -492,7 +492,7 @@ export default function ContactDetail() {
   const navigate = useNavigate();
   const canEdit = useAnyPermission(['tickets.create', 'people.edit_users']);
   const canDelete = usePermission('people.edit_users');
-  const { user, hasPermission } = useAuth();
+  const { contactDepartmentIds, hasPermission } = useAuth();
   const { showToast } = useToast();
 
   const [contact, setContact] = useState(null);
@@ -622,7 +622,7 @@ export default function ContactDetail() {
       <PropertiesPanel
         key={`${contact.id}-${contact.isPlaceholder ? 'p' : 'c'}`}
         contact={contact}
-        departments={assignableContactDepartments(departments.filter((d) => d.companyId === contact.companyId), user, hasPermission, contact.departmentId)}
+        departments={assignableContactDepartments(departments.filter((d) => d.companyId === contact.companyId), contactDepartmentIds, hasPermission, contact.departmentId)}
         assignableUsers={assignableUsers}
         canEdit={canEdit && !contact.isPlaceholder}
         onSave={saveContact}

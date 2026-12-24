@@ -148,7 +148,7 @@ function dueDateColor(dueDate) {
 export default function TicketDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { user, isStaff, canLogTimeForOthers, hasPermission, hasAnyPermission } = useAuth();
+  const { user, contactDepartmentIds, isStaff, canLogTimeForOthers, hasPermission, hasAnyPermission } = useAuth();
   const canViewPrivateComments = usePermission('tickets.view_private_comments');
   const fileRef = useRef(null);
 
@@ -867,7 +867,7 @@ export default function TicketDetail() {
             watchers={watchers}
             onAddWatcher={addWatcher}
             onRemoveWatcher={removeWatcher}
-            contactDepartments={assignableContactDepartments(departments.filter((d) => d.companyId === ticket.companyId), user, hasPermission)}
+            contactDepartments={assignableContactDepartments(departments.filter((d) => d.companyId === ticket.companyId), contactDepartmentIds, hasPermission)}
             contactDeptAssign={contactDeptAssign}
             onContactDeptChange={(deptId) => setContactDeptAssign((p) => ({ ...p, deptId }))}
             onAssignContactDepartment={assignContactDepartment}
@@ -965,7 +965,7 @@ export default function TicketDetail() {
                 watchers={watchers}
                 onAddWatcher={addWatcher}
                 onRemoveWatcher={removeWatcher}
-                contactDepartments={assignableContactDepartments(departments.filter((d) => d.companyId === ticket.companyId), user, hasPermission)}
+                contactDepartments={assignableContactDepartments(departments.filter((d) => d.companyId === ticket.companyId), contactDepartmentIds, hasPermission)}
                 contactDeptAssign={contactDeptAssign}
                 onContactDeptChange={(deptId) => setContactDeptAssign((p) => ({ ...p, deptId }))}
                 onAssignContactDepartment={assignContactDepartment}

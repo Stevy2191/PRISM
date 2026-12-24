@@ -3,21 +3,23 @@ import api from '../api/api';
 
 const AuthContext = createContext(null);
 
+const NO_ACCESS = { permissions: {}, contactDepartmentIds: [] };
+
 // Best-effort fetch of the resolved permissions map — never throws, since a
 // failure here (e.g. a brand-new session mid-password-change) shouldn't
 // block login/refresh; permission-gated UI just falls back to hidden.
 async function fetchPermissions() {
   try {
     const { data } = await api.get('/auth/me/permissions');
-    return data.permissions || {};
+    return { permissions: data.permissions || {}, contactDepartmentIds: data.contactDepartmentIds || [] };
   } catch {
-    return {};
+    return NO_ACCESS;
   }
 }
 
 export function AuthProvider({ children }) {
   const [user, setUser] = useState(null);
-  const [permissions, setPermissions] = useState({});
+  const [{ permissions, contactDepartmentIds }, setPermissions] = useState(NO_ACCESS);
   const [loading, setLoading] = useState(true);
 
   const refresh = useCallback(async () => {
@@ -27,7 +29,7 @@ export function AuthProvider({ children }) {
       setPermissions(await fetchPermissions());
     } catch {
       setUser(null);
-      setPermissions({});
+      setPermissions(NO_ACCESS);
     } finally {
       setLoading(false);
     }
@@ -76,7 +78,7 @@ export function AuthProvider({ children }) {
       await api.post('/auth/logout');
     } finally {
       setUser(null);
-      setPermissions({});
+      setPermissions(NO_ACCESS);
     }
   };
 
@@ -87,6 +89,7 @@ export function AuthProvider({ children }) {
     user,
     loading,
     permissions,
+    contactDepartmentIds,
     hasPermission,
     hasAnyPermission,
     login,
