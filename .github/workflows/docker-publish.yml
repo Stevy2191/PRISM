@@ -26,11 +26,14 @@ jobs:
   agent:
     uses: ./.github/workflows/agent.yml
     secrets: inherit
+    permissions:
+      contents: read
+      actions: read # asks whether the Mac job ever got a Mac
 
   build-and-push:
     needs: [test, agent]
     # Not agent.result: on dev the agent packages may be complete without the
-    # Mac one (agent.yml), and a cancelled Mac job makes that result cancelled.
+    # Mac one (agent.yml), and a Mac job that never ran still counts against it.
     if: ${{ !cancelled() && needs.test.result == 'success' && needs.agent.outputs.packaged == 'true' }}
     runs-on: ubuntu-latest
     permissions:

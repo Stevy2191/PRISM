@@ -645,24 +645,34 @@ jobs:
   manifest:
     name: Agent packages and manifest
     needs: [windows, macos, linux, linux-test, linux-systemd]
-    # GitHub cancels the Mac job when it has no Mac to run it on. A dev build
-    # then goes out without the Mac package; a failed Mac test still stops it,
-    # and main and releases always need the Mac.
+    # GitHub gives up on the Mac job when it has no Mac to run it on. A dev
+    # build then goes out without the Mac package; a failed Mac test still
+    # stops it, in the first step, because needs.macos.result can't tell the
+    # two apart. main and releases always need the Mac.
     if: >-
       !cancelled()
       && needs.windows.result == 'success'
       && needs.linux.result == 'success'
       && needs.linux-test.result == 'success'
       && needs.linux-systemd.result == 'success'
-      && (needs.macos.result == 'success'
-      || (needs.macos.result == 'cancelled' && github.ref == 'refs/heads/dev'))
+      && (needs.macos.result == 'success' || github.ref == 'refs/heads/dev')
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       packaged: ${{ steps.packaged.outputs.packaged }}
     steps:
       - name: No Mac this time
         if: needs.macos.result != 'success'
-        run: echo "::warning::GitHub had no Mac for this build, so it has no Mac agent package."
+        env:
+          GH_TOKEN: ${{ github.token }}
+        # A job that never got a machine has no steps.
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/attempts/$GITHUB_RUN_ATTEMPT/jobs?per_page=100" |
+            jq -e '[.jobs[] | select(.name | contains("macOS tests and package"))] | length == 1 and (.[0].steps | length) == 0' ||
+            { echo "::error::The Mac job started and didn't pass."; exit 1; }
+          echo "::warning::GitHub had no Mac for this build, so it has no Mac agent package."
 
       - name: Download the packages
         uses: actions/download-artifact@v4
