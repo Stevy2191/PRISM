@@ -13,7 +13,7 @@
 const { Role, RoleCompanyAccess, UserRole } = require('../models');
 const { ApiError } = require('../middleware/error');
 const { isUnfenceable, getUserCompanyIds, resolveUserPermissions } = require('./permissionService');
-const { assertOwner } = require('./ownership');
+const { assertOwner, assertCanManageAccount } = require('./ownership');
 
 // Scope tiers: holding a broader one covers granting a narrower one.
 const BROADER = {};
@@ -94,7 +94,34 @@ async function assertCanHandOutRole(actor, role, targetUserId) {
   await assertCanGrantPermissions(actor, rows.map((r) => r.permission?.key).filter(Boolean));
 }
 
+// Whether everything `target` can do, `actor` can do too. "Department" access
+// means the holder's own department, so it only matches in the same one.
+async function hasAccessOf(actor, target) {
+  if (await isUnfenceable(actor)) return true;
+  const [mine, theirs, myCompanies, theirCompanies] = await Promise.all([
+    resolveUserPermissions(actor.id), resolveUserPermissions(target.id), getUserCompanyIds(actor), getUserCompanyIds(target),
+  ]);
+  const sameDepartment = (actor.departmentId ?? null) === (target.departmentId ?? null);
+  const covers = (key) => (BROADER[key] || []).some((b) => !!mine[b] && (sameDepartment || !b.endsWith('_department')))
+    || (!!mine[key] && (sameDepartment || !key.endsWith('_department')));
+  if (!Object.keys(theirs).filter((key) => theirs[key]).every(covers)) return false;
+  return myCompanies === null || (theirCompanies !== null && theirCompanies.every((id) => myCompanies.includes(id)));
+}
+
+// Changing how someone signs in (their password, username, email address or
+// second step) lets the changer sign in as them. So an administrator's needs
+// an Owner, and anyone else's needs all the access they have. `what` starts
+// the refusal: "Resetting this password".
+async function assertCanChangeSignIn(actor, target, what) {
+  if (actor.id === target.id) return;
+  await assertCanManageAccount(actor, target);
+  if (!(await hasAccessOf(actor, target))) {
+    throw new ApiError(403, `${what} needs an administrator, because this person has access you don't`, 'MORE_ACCESS');
+  }
+}
+
 module.exports = {
+  assertCanChangeSignIn,
   assertCanGrantRole,
   assertCanHandOutRole, assertCanSetLegacyRole, assertCanGrantSystemAdmin, assertCanGrantPermissions, assertNotOwnRolePermissions,
 };

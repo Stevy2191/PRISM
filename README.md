@@ -106,6 +106,10 @@ Roles are edited, and new ones added, under **Settings › People & access ›
 Roles & permissions**. The people you support are **Contacts**, not users;
 they sign in to their company's portal, never to PRISM itself.
 
+To change someone's password, username or email address, you need at least the
+access they have. An administrator's account can only be changed by an Owner.
+Only an administrator can change their own department.
+
 > Directory (AD) and single sign-on users are created on first sign-in **with
 > no permissions** until an administrator assigns a role (or an SSO group
 > mapping does).

@@ -16,6 +16,12 @@ administrators are notified. Very long emails now become tickets, with the
 whole text attached. Migration 122 adds a small table and one notification
 type. Nothing to do.
 
+**Safer account changes.** Changing someone's password, username or email
+address now needs at least the access they have; otherwise an administrator
+does it. People who aren't administrators can't change their own department.
+Someone who can't hand out the System Technician role has to pick a department
+with a default role when they create an account. Nothing to do.
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:
