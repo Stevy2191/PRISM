@@ -9,7 +9,7 @@
 const crypto = require('crypto');
 const { Op, fn, col, where: sqlWhere } = require('sequelize');
 const {
-  sequelize, AgentEnrollmentKey, Asset, AssetCategory, Device, Company,
+  sequelize, AgentConfirmCode, AgentEnrollmentKey, AgentUserLink, Asset, AssetCategory, Device, Company,
 } = require('../../models');
 const { ApiError } = require('../../middleware/error');
 const { writeAudit } = require('../../middleware/audit');
@@ -20,12 +20,15 @@ const { encryptToken, decryptToken } = require('../../utils/tokenCrypto');
 const KEY_PREFIX = 'pk_enr_';
 const INTERVALS = { heartbeatSec: 300, inventorySec: 6 * 3600 };
 const PLATFORMS = ['windows', 'macos', 'linux'];
+const DEFAULT_EXPIRY_MS = 14 * 24 * 60 * 60 * 1000;
 
 const hashKey = (secret) => crypto.createHash('sha256').update(String(secret)).digest('hex');
 
 const newSecret = () => KEY_PREFIX + crypto.randomBytes(32).toString('base64url');
 
+// Left out: 14 days. null: never, for a key behind PDQ or Group Policy.
 function parseExpiry(expiresAt) {
+  if (expiresAt === undefined) return new Date(Date.now() + DEFAULT_EXPIRY_MS);
   if (!expiresAt) return null;
   const expires = new Date(expiresAt);
   if (Number.isNaN(expires.getTime()) || expires <= new Date()) throw new ApiError(400, 'The expiry must be a date in the future', 'VALIDATION_ERROR');
@@ -43,7 +46,7 @@ function parseMaxUses(maxUses) {
 // A new key for a company. → { key, secret }. The secret is kept encrypted
 // (8d) so staff with Manage devices can copy it again.
 async function createEnrollmentKey({
-  companyId, name, expiresAt = null, maxUses = null, userId = null,
+  companyId, name, expiresAt, maxUses = null, userId = null,
 }) {
   const cleanName = typeof name === 'string' ? name.trim().slice(0, 100) : '';
   if (!cleanName) throw new ApiError(400, 'Give the key a name', 'VALIDATION_ERROR');
@@ -198,8 +201,12 @@ async function attemptEnrollment(p, key) {
     // A revoked (or never-reported) device on the claimed Asset is replaced:
     // new key, fresh start.
     // (Devices.assetId is unique, so two computers can't claim one Asset.)
-    if (device) await device.update(fields, { transaction });
-    else device = await Device.create(fields, { transaction });
+    // Whoever was confirmed on it has to be confirmed again.
+    if (device) {
+      await device.update(fields, { transaction });
+      await AgentUserLink.destroy({ where: { deviceId: device.id }, transaction });
+      await AgentConfirmCode.destroy({ where: { deviceId: device.id }, transaction });
+    } else device = await Device.create(fields, { transaction });
     await AgentEnrollmentKey.update(
       { enrolledCount: current.enrolledCount + (retry ? 0 : 1), lastUsedAt: new Date() },
       { where: { id: key.id }, transaction }

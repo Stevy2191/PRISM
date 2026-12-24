@@ -6,8 +6,9 @@ const {
   API, expectOk, makeWorld, makeCompany,
 } = require('./fixtures');
 const { resetRateLimits } = require('../../src/middleware/rateLimit');
-const { enrollDevice } = require('./agentClient');
+const { enrollDevice, confirmPerson } = require('./agentClient');
 const migration = require('../../migrations/20260101000090-agent-user-links');
+const confirmMigration = require('../../migrations/20260101000123-agent-people-confirmed');
 
 // Who is at the computer when the sign-in has no email to match: staff say
 // it once on a ticket, or the computer is assigned to them.
@@ -53,7 +54,9 @@ it('giving an unknown person\'s agent ticket to a contact teaches PRISM who that
   expect((await models.Ticket.findByPk(other.ticketId)).contactId).toBe(ph.id);
   expect(await models.AgentUserLink.findOne({ where: { deviceId: device.deviceId, account: 'sstevens' } })).toMatchObject({ contactId: contact.id, source: 'staff' });
 
-  // From now on he is known: his tickets list, and a new one is his.
+  // From now on a new ticket is his. His tickets list once he is confirmed.
+  expect((await home(device, sean))).toMatchObject({ matched: false, tickets: [] });
+  await confirmPerson(device, sean.account, contact.id);
   const h = await home(device, { account: 'SStevens' }); // however the system spells it
   expect(h.matched).toBe(true);
   expect(h.tickets.map((t) => t.id).sort()).toEqual([first.ticketId, second.ticketId].sort());
@@ -72,10 +75,12 @@ it('a computer assigned to a contact knows its usual user as that contact', asyn
   await models.Device.update({ inventory: { signedInUser: { account: 'sstevens' } } }, { where: { id: device.deviceId } });
   expect((await home(device, sean)).matched).toBe(false);
   expectOk(await a().patch(`${API}/assets/${assetId}`).send({ assignedToContactId: contact.id }));
-  expect((await home(device, sean)).matched).toBe(true);
-  expect(await models.AgentUserLink.findOne({ where: { deviceId: device.deviceId, account: 'sstevens' } })).toMatchObject({ contactId: contact.id, source: 'assigned' });
+  // Being assigned the computer isn't proof of who is at it.
+  expect((await home(device, sean)).matched).toBe(false);
+  expect(await models.AgentUserLink.findOne({ where: { deviceId: device.deviceId, account: 'sstevens' } })).toMatchObject({ contactId: contact.id, source: 'assigned', confirmedAt: null });
   const t = await raise(device, sean);
-  expect(t.replyTo).toBe('sean@s6.test');
+  expect(t.replyTo).toBeNull();
+  expect((await models.Ticket.findByPk(t.ticketId)).contactId).toBe(contact.id);
   // A different account on that computer isn't the assignee.
   expect((await home(device, { account: 'guest' })).matched).toBe(false);
 });
@@ -83,7 +88,7 @@ it('a computer assigned to a contact knows its usual user as that contact', asyn
 it('a link never crosses companies or reaches the stand-in', async () => {
   const elsewhere = await makeCompany(w.admin, { name: 'Lakeside' });
   const outsider = await models.Contact.create({ firstName: 'Out', displayName: 'Out Sider', email: 'o@lake.test', companyId: elsewhere.id });
-  await models.AgentUserLink.create({ deviceId: device.deviceId, account: 'sstevens', contactId: outsider.id });
+  await models.AgentUserLink.create({ deviceId: device.deviceId, account: 'sstevens', contactId: outsider.id, confirmedAt: new Date(), confirmedVia: 'staff' });
   expect((await home(device, sean)).matched).toBe(false);
   // Moving an agent ticket to another company's contact teaches nothing.
   const t = await raise(device, sean);
@@ -102,5 +107,6 @@ it('migration 090 down and up', async () => {
     await migration.up(qi, Sequelize);
   }
   await migration.up(qi, Sequelize);
+  await confirmMigration.up(qi, Sequelize); // the later columns on the same table
   expect((await qi.describeTable('Tickets')).agentAccount).toBeDefined();
 });

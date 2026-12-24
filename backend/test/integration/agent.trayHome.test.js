@@ -6,7 +6,7 @@ const {
   API, expectOk, makeWorld, makeCompany, makeTech, makeTicket, setCompanyAccess,
 } = require('./fixtures');
 const { resetRateLimits } = require('../../src/middleware/rateLimit');
-const { enrollDevice } = require('./agentClient');
+const { enrollDevice, confirmPerson } = require('./agentClient');
 const migration = require('../../migrations/20260101000088-agent-notices');
 
 // The agent window's home: notices, the person's tickets from this
@@ -35,6 +35,7 @@ beforeEach(async () => {
   other = await makeCompany(w.admin, { name: 'Lakeside' });
   device = await enroll(company);
   maria = await contactIn(company, 'maria.chen@riversideclinic.org', 'Maria Chen');
+  await confirmPerson(device, who.account, maria.id);
 });
 afterAll(closeDb);
 
@@ -69,7 +70,7 @@ it('someone who matches no contact, or another contact, sees no tickets', async 
   await raise(device);
   const stranger = await device.get(`${TRAY}/home?account=RIVERSIDE%5Cbob`);
   expect(stranger.body).toMatchObject({ matched: false, tickets: [] });
-  await contactIn(company, 'tom@riversideclinic.org', 'Tom');
+  await confirmPerson(device, 'x', (await contactIn(company, 'tom@riversideclinic.org', 'Tom')).id);
   const tom = await device.get(`${TRAY}/home?account=x&upn=tom%40riversideclinic.org`);
   expect(tom.body).toMatchObject({ matched: true, tickets: [] });
 });
@@ -83,8 +84,10 @@ it('a ticket opens with its public conversation only; another computer or person
   expect(res.body.ticket).toMatchObject({ id, title: 'Printer offline', description: 'It shows offline.', state: 'open' });
   expect(res.body.messages.map((m) => [m.side, m.body])).toEqual([['support', 'Which room?']]);
 
-  // Another of the company's computers, signed in as her: the same ticket.
+  // Another of the company's computers, once she is confirmed there too: the same ticket.
   const second = await enroll(company);
+  expect((await second.get(`${TRAY}/tickets/${id}?${WHO}`)).status).toBe(404);
+  await confirmPerson(second, who.account, maria.id);
   expect((await second.get(`${TRAY}/tickets/${id}?${WHO}`)).status).toBe(200);
   // One she emailed in opens too.
   const emailed = await makeTicket(a(), { title: 'Emailed in', contactId: maria.id });
@@ -96,7 +99,7 @@ it('a ticket opens with its public conversation only; another computer or person
   // Another company's computer never reaches it.
   const elsewhere = await enroll(other);
   expect((await elsewhere.get(`${TRAY}/tickets/${id}?${WHO}`)).status).toBe(404);
-  await contactIn(company, 'tom@riversideclinic.org', 'Tom');
+  await confirmPerson(device, 'x', (await contactIn(company, 'tom@riversideclinic.org', 'Tom')).id);
   expect((await device.get(`${TRAY}/tickets/${id}?account=x&upn=tom%40riversideclinic.org`)).status).toBe(404);
   expect((await device.get(`${TRAY}/tickets/999999?${WHO}`)).status).toBe(404);
   expect((await device.get(`${TRAY}/tickets/abc?${WHO}`)).status).toBe(404);

@@ -12,28 +12,65 @@
 // account is just a local name. A link is always for one computer and one
 // account, inside the computer's own company; another account on the same
 // computer stays unknown until staff link it too.
+//
+// All of these say who the person probably is, which is enough to put a new
+// ticket under their name. None is proof, because the computer itself says
+// who is signed in: a link counts as confirmed only once confirmedAt is set
+// (services/agent/trayConfirm), and only then are tickets shown.
 const { Op } = require('sequelize');
 const {
   Contact, AgentUserLink, AssetTicket, Device, Ticket, sequelize,
 } = require('../../models');
 const { matchContact } = require('./inventory');
 
+// Accounts one computer can add to the list without being confirmed.
+const MAX_LINKS = 50;
+
 const key = (account) => (typeof account === 'string' ? account.trim().toLowerCase().slice(0, 255) : '');
 
 async function contactInCompany(id, companyId, transaction) {
   if (!id) return null;
-  return Contact.findOne({ where: { id, companyId, isPlaceholder: false }, attributes: ['id', 'departmentId'], transaction });
+  return Contact.findOne({ where: { id, companyId, isPlaceholder: false }, attributes: ['id', 'departmentId', 'status'], transaction });
 }
 
 async function remember(deviceId, account, contactId, source, createdBy, transaction) {
   const where = { deviceId, account: key(account) };
   if (!where.account) return;
   const [row, created] = await AgentUserLink.findOrCreate({ where, defaults: { contactId, source, createdBy: createdBy || null }, transaction });
-  if (!created && row.contactId !== contactId) await row.update({ contactId, source, createdBy: createdBy || null }, { transaction });
+  // A different contact has to be confirmed again.
+  if (!created && row.contactId !== contactId) {
+    await row.update({
+      contactId, source, createdBy: createdBy || null, confirmedAt: null, confirmedVia: null, confirmedById: null,
+    }, { transaction });
+  }
+}
+
+// This account on this computer is that contact, and it's been proven.
+async function confirmLink(deviceId, account, contactId, via, userId = null) {
+  await remember(deviceId, account, contactId, via, userId);
+  await AgentUserLink.update({ confirmedAt: new Date(), confirmedVia: via, confirmedById: userId }, { where: { deviceId, account: key(account), contactId } });
+}
+
+// Lists someone the computer named, so staff can confirm them.
+async function noteUnconfirmed(device, account, contactId) {
+  if (!key(account) || await AgentUserLink.findOne({ where: { deviceId: device.id, account: key(account) } })) return;
+  if (await AgentUserLink.count({ where: { deviceId: device.id } }) >= MAX_LINKS) return;
+  await remember(device.id, account, contactId, 'email');
+}
+
+// The contact confirmed for this account on this computer, or null.
+async function confirmedContact(device, asset, user) {
+  const account = key(user && user.account);
+  if (!account || !device) return null;
+  const link = await AgentUserLink.findOne({ where: { deviceId: device.id, account, confirmedAt: { [Op.ne]: null } } });
+  const contact = link && await contactInCompany(link.contactId, asset.companyId);
+  return contact && contact.status === 'active' ? contact : null;
 }
 
 // → { id, departmentId } or null. `how` says which rule matched.
 async function resolveContact(device, asset, user, { transaction } = {}) {
+  const confirmed = await confirmedContact(device, asset, user);
+  if (confirmed) return Object.assign(confirmed, { how: 'confirmed' });
   const byEmail = await matchContact(asset.companyId, user, transaction);
   if (byEmail) return Object.assign(byEmail, { how: 'email' });
   const account = key(user && user.account);
@@ -88,4 +125,6 @@ async function learnFromTicket(ticket, previousContactId, actorId) {
   });
 }
 
-module.exports = { resolveContact, learnFromTicket, remember };
+module.exports = {
+  resolveContact, confirmedContact, confirmLink, noteUnconfirmed, contactInCompany, learnFromTicket, remember, accountKey: key,
+};

@@ -49,7 +49,8 @@ for their computers.
   signatures, expiry alerts and MDM records.
 - **The PRISM agent** (in testing) for Windows, macOS and Linux: keeps each
   computer's hardware, software and users current as an Asset, and gives
-  people **Submit a ticket** in the tray or menu bar.
+  people **Submit a ticket** in the tray or menu bar. People see their own
+  tickets there once they're confirmed on that computer.
 - **Knowledge base** for staff and, per audience, the portal.
 - **Satisfaction surveys** per company, with scores on the dashboard, in
   reports and per technician.

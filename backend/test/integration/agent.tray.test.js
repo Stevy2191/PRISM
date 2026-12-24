@@ -5,7 +5,7 @@ const {
 } = require('./helpers');
 const { makeWorld, makeCompany } = require('./fixtures');
 const { resetRateLimits } = require('../../src/middleware/rateLimit');
-const { enrollDevice } = require('./agentClient');
+const { enrollDevice, confirmPerson } = require('./agentClient');
 const migration = require('../../migrations/20260101000075-tray-placeholder');
 
 // Sub-project 8a, task 5: tickets from the tray, with a health snapshot.
@@ -51,6 +51,7 @@ afterAll(closeDb);
 
 it('a ticket is raised as the matched contact, linked to the computer, with a private health snapshot', async () => {
   const maria = await contactIn(company, 'maria.chen@riversideclinic.org');
+  await confirmPerson(device, 'RIVERSIDE\\mchen', maria.id);
   const res = await device.post(TICKETS, ask());
   expect(res.status).toBe(201);
   expect(res.body.number).toBe((await models.Ticket.findByPk(res.body.ticketId)).number);
@@ -65,6 +66,7 @@ it('a ticket is raised as the matched contact, linked to the computer, with a pr
   expect(notes).toHaveLength(1);
   expect(notes[0].type).toBe('comment_private');
   expect(notes[0].body).toContain('Health snapshot from');
+  expect(notes[0].body).toContain('Sender: Confirmed');
   expect(notes[0].body).toContain('OS: Windows 11 Pro 24H2 (build 26100.2314)');
   expect(notes[0].body).toContain('Uptime: 3 d 4 h 5 min');
   expect(notes[0].body).toContain('Memory in use: 11.0 GB of 16.0 GB (69%)');
@@ -156,6 +158,7 @@ it('whoami fills the form and says how to reach the help desk', async () => {
   const sales = await models.Department.create({ name: 'Front desk', companyId: company.id });
   const maria = await contactIn(company, 'maria.chen@riversideclinic.org');
   await maria.update({ displayName: 'Maria Chen', departmentId: sales.id });
+  await confirmPerson(device, 'RIVERSIDE\\mchen', maria.id);
   await models.SystemSettings.upsert({ key: 'inboundEmail.enabled', value: 'true' });
   await models.SystemSettings.upsert({ key: 'inboundEmail.address', value: 'help@msp.test' });
   const asset = await models.Asset.findByPk(assetId);

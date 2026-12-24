@@ -756,6 +756,8 @@ const ACTIVITY_LABEL = {
   subscription_alert_ticket_created: 'Subscription renewal alert created',
   agent_inventory: 'Updated by the PRISM agent',
   agent_revoked: 'Agent revoked',
+  agent_person_confirmed: 'Person confirmed',
+  agent_person_removed: 'Person removed',
 };
 
 function activityDescription(a) {
@@ -770,6 +772,8 @@ function activityDescription(a) {
   if (a.action === 'attachment_added' || a.action === 'attachment_removed') return d.originalName || '';
   if (a.action === 'agent_inventory') return `Changed: ${(d.changed || []).join(', ')}`;
   if (a.action === 'agent_revoked') return `${d.hostname || 'This computer'} can no longer report to PRISM`;
+  if (a.action === 'agent_person_confirmed') return `${d.account} now sees their tickets on this computer`;
+  if (a.action === 'agent_person_removed') return `${d.account} no longer sees tickets on this computer`;
   if (a.action === 'subscription_alert_ticket_created') return `Ticket ${showTicketNumber(d.ticketNumber)} created — renews ${d.renewalDate}`;
   return a.action;
 }
