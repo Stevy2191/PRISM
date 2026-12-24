@@ -189,6 +189,7 @@ async function getTeamHappiness({ range, departmentId, userId, companyWhere = {}
     .sort((a, b) => (b.avgRating ?? -1) - (a.avgRating ?? -1));
 }
 
+// `departmentId` is one department or a list of them.
 // System-wide overview (or scoped to a single user/department) — overall
 // score, response rate, trend over time, score by tech, score by
 // department, recent comments, and the raw response list. Feeds both
@@ -214,7 +215,7 @@ async function getOverview({ range, userId, departmentId, companyWhere = {} } = 
   });
 
   const filtered = departmentId
-    ? responses.filter((r) => r.ticket?.departmentId === departmentId)
+    ? responses.filter((r) => [].concat(departmentId).includes(r.ticket?.departmentId))
     : responses;
 
   const overallCount = filtered.length;

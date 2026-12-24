@@ -48,8 +48,6 @@ const assignRole = asyncHandler(async (req, res) => {
 
   const role = await Role.findByPk(roleId);
   if (!role) throw new ApiError(400, 'Role does not exist', 'VALIDATION_ERROR');
-  await assertCanHandOutRole(req.user, role, user.id);
-
   let departmentId = null;
   if (role.scope === 'department') {
     departmentId = parseInt(req.body?.departmentId, 10) || null;
@@ -57,6 +55,7 @@ const assignRole = asyncHandler(async (req, res) => {
     const dept = await Department.findByPk(departmentId);
     if (!dept) throw new ApiError(400, 'Department does not exist', 'VALIDATION_ERROR');
   }
+  await assertCanHandOutRole(req.user, role, user.id, departmentId);
 
   // MariaDB treats every NULL as distinct for unique-index purposes, so the
   // (userId, roleId, departmentId) unique index alone wouldn't stop a

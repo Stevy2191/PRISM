@@ -5,7 +5,7 @@ const {
 const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const {
-  hasPermission, findAccessibleContact, canAccessContact, parseRecordId, companyScopeWhere,
+  hasPermission, findAccessibleContact, canAccessContact, contactDepartments, parseRecordId, companyScopeWhere,
 } = require('../services/permissionService');
 const { TIERS, effectiveTier } = require('../services/money/tiers');
 const { getTicketStatusBuckets } = require('../services/statusBehavior');
@@ -412,7 +412,7 @@ const assignDepartment = asyncHandler(async (req, res) => {
   // This also moves every ticket the contact owns into the department, so it
   // decides who can see those tickets: the caller must be able to see the
   // contact (missing and out-of-scope look the same), and a caller without
-  // people.view_all may only assign their own department — otherwise a
+  // people.view_all may only assign a department they work with — otherwise a
   // department-scoped user could pull another department's tickets into view.
   const contact = await findAccessibleContact(req.user, req.params.id);
   if (!contact) throw new ApiError(404, 'Contact not found', 'NOT_FOUND');
@@ -426,7 +426,7 @@ const assignDepartment = asyncHandler(async (req, res) => {
   // The department must be one of the contact's own company's.
   if (dept.companyId !== contact.companyId) throw new ApiError(400, 'Department does not exist', 'VALIDATION_ERROR');
   const departmentId = dept.id;
-  if (departmentId !== req.user.departmentId && !(await hasPermission(req.user.id, 'people.view_all'))) {
+  if (!(await hasPermission(req.user.id, 'people.view_all')) && !(await contactDepartments(req.user)).includes(departmentId)) {
     throw new ApiError(403, 'You can only assign contacts to your own department', 'FORBIDDEN');
   }
 

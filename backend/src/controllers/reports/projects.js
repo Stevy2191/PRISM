@@ -22,7 +22,7 @@ async function buildProjectsReport(req) {
   const range = await parseDateRange(req.query);
   const deptId = parseDepartmentId(req.query);
 
-  const where = projectScopeWhere({}, scope, req.user, deptId, await companyFilterWhere(req.user, req.query.companyId));
+  const where = await projectScopeWhere({}, scope, req.user, deptId, await companyFilterWhere(req.user, req.query.companyId));
   const projects = await Project.findAll({
     where,
     include: [

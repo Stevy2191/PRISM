@@ -1,7 +1,7 @@
 // Helpers shared by the report modules (and by services/customReportEngine).
 const { Op } = require('sequelize');
 const { toCsv } = require('../../utils/csv');
-const { getUserReportScope } = require('../../services/permissionService');
+const { getUserReportScope, departmentsFor } = require('../../services/permissionService');
 const { andWhere, companyFilterWhere, isEmpty } = require('../../services/recordScope');
 const {
   orgTimeZone, zoneDayStart, zoneDayEnd, toDateString, periodKey, dayOf,
@@ -64,12 +64,13 @@ function parseDepartmentId(query) {
 
 // Asset/license/contract reports have no per-record owner (unlike tickets/
 // projects/contacts), so "own" and "department" scope both collapse to "my
-// department" here. Mirrors contactDeptWhere's scoping rule but resolves to
-// a plain departmentId (rather than a where clause) since a couple of these
+// departments" here. Mirrors contactDeptWhere's scoping rule but resolves to
+// a departmentId or a list of them (rather than a where clause) since a couple of these
 // reports filter through a nested include instead of the top-level where.
 async function resolveReportDeptId(req, requestedDepartmentId) {
   const scope = await getUserReportScope(req.user.id);
   if (scope === 'all') return requestedDepartmentId;
+  if (scope === 'department') return departmentsFor(req.user, 'reports.view_department');
   return req.user.departmentId || -1; // no department on the user -> match nothing, not everything
 }
 
@@ -97,36 +98,39 @@ function bucketKey(date, granularity, tz = 'UTC') {
 // Ticket scope, keyed off reports.view_own/department/all (not tickets.*) —
 // this module's own permission family, since a report can span domains.
 // Each scope helper takes the viewer's company fence last and ANDs it in.
-function ticketScopeWhere(where, scope, user, requestedDepartmentId, companyWhere = {}) {
+async function ticketScopeWhere(where, scope, user, requestedDepartmentId, companyWhere = {}) {
   let scoped;
   if (scope === 'all') {
     scoped = requestedDepartmentId ? { ...where, departmentId: requestedDepartmentId } : where;
   } else if (scope === 'department') {
-    scoped = { ...where, [Op.and]: [{ [Op.or]: [{ departmentId: user.departmentId || -1 }, { assigneeId: user.id }] }] };
+    scoped = { ...where, [Op.and]: [{ [Op.or]: [{ departmentId: await departmentsFor(user, 'reports.view_department') }, { assigneeId: user.id }] }] };
   } else {
     scoped = { ...where, assigneeId: user.id };
   }
   return andWhere(scoped, companyWhere);
 }
 
-function projectScopeWhere(where, scope, user, requestedDepartmentId, companyWhere = {}) {
+async function projectScopeWhere(where, scope, user, requestedDepartmentId, companyWhere = {}) {
   let scoped;
   if (scope === 'all') {
     scoped = requestedDepartmentId
       ? { ...where, [Op.or]: [{ ownerDepartmentId: requestedDepartmentId }, { forDepartmentId: requestedDepartmentId }] }
       : where;
   } else if (scope === 'department') {
-    scoped = { ...where, [Op.or]: [{ ownerDepartmentId: user.departmentId || -1 }, { forDepartmentId: user.departmentId || -1 }] };
+    const mine = await departmentsFor(user, 'reports.view_department');
+    scoped = { ...where, [Op.or]: [{ ownerDepartmentId: mine }, { forDepartmentId: mine }] };
   } else {
     scoped = { ...where, assignedToUserId: user.id };
   }
   return andWhere(scoped, companyWhere);
 }
 
-function contactDeptWhere(where, scope, user, requestedDepartmentId, companyWhere = {}) {
+async function contactDeptWhere(where, scope, user, requestedDepartmentId, companyWhere = {}) {
   let scoped;
   if (scope === 'all') {
     scoped = requestedDepartmentId ? { ...where, departmentId: requestedDepartmentId } : where;
+  } else if (scope === 'department') {
+    scoped = { ...where, departmentId: await departmentsFor(user, 'reports.view_department') };
   } else {
     scoped = { ...where, departmentId: user.departmentId || -1 }; // no department -> match nothing, not everything
   }

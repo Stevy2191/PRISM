@@ -88,7 +88,7 @@ async function buildTicketVolumeReport(req) {
   const assigneeId = parseAssigneeId(req.query);
 
   const companyWhere = await companyFilterWhere(req.user, req.query.companyId);
-  let where = ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere);
+  let where = await ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere);
   if (assigneeId) where = andWhere(where, { assigneeId });
 
   const tickets = await Ticket.findAll({
@@ -99,7 +99,7 @@ async function buildTicketVolumeReport(req) {
 
   // "Currently open" is a live snapshot, not bound to the date range —
   // otherwise a ticket created last quarter and still open wouldn't count.
-  let openNowWhere = ticketScopeWhere({}, scope, req.user, deptId, companyWhere);
+  let openNowWhere = await ticketScopeWhere({}, scope, req.user, deptId, companyWhere);
   if (assigneeId) openNowWhere = andWhere(openNowWhere, { assigneeId });
   const buckets = await getTicketStatusBuckets();
   const currentlyOpen = await Ticket.count({ where: andWhere(openNowWhere, { status: { [Op.in]: buckets.open } }) });
@@ -189,8 +189,8 @@ async function buildTicketTrendsReport(req) {
   const granularity = granularityFor(range) === 'day' ? 'week' : granularityFor(range); // trends read better weekly minimum
 
   const companyWhere = await companyFilterWhere(req.user, req.query.companyId);
-  const createdWhere = ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere);
-  const closedWhere = ticketScopeWhere(dateWhere('resolvedAt', range), scope, req.user, deptId, companyWhere);
+  const createdWhere = await ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, companyWhere);
+  const closedWhere = await ticketScopeWhere(dateWhere('resolvedAt', range), scope, req.user, deptId, companyWhere);
 
   const [createdTickets, closedTickets] = await Promise.all([
     Ticket.findAll({ where: createdWhere, attributes: ['id', 'createdAt'] }),
@@ -295,7 +295,7 @@ const ticketsExport = asyncHandler(async (req, res) => {
   const range = await parseDateRange(req.query);
   const deptId = parseDepartmentId(req.query);
 
-  const where = ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, await companyFilterWhere(req.user, req.query.companyId));
+  const where = await ticketScopeWhere(dateWhere('createdAt', range), scope, req.user, deptId, await companyFilterWhere(req.user, req.query.companyId));
   const tickets = await Ticket.findAll({
     where,
     include: [

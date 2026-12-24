@@ -1,7 +1,7 @@
 // CSAT and customer happiness reports.
 const { Ticket, User, Department, CsatResponse } = require('../../models');
 const { asyncHandler } = require('../../middleware/error');
-const { getUserReportScope } = require('../../services/permissionService');
+const { getUserReportScope, departmentsFor } = require('../../services/permissionService');
 const { andWhere, companyFilterWhere } = require('../../services/recordScope');
 const { getOverview, getTeamHappiness } = require('../../services/csatStatsService');
 const { parseDateRange, dateWhere, parseDepartmentId, sendCsv } = require('./shared');
@@ -20,7 +20,7 @@ const csat = asyncHandler(async (req, res) => {
   const respondedRange = await parseDateRange({ startDate: req.query.from, endDate: req.query.to });
   let where = dateWhere('respondedAt', respondedRange);
   if (scope === 'department') {
-    where = { ...where, '$ticket.departmentId$': req.user.departmentId || -1 }; // no department -> match nothing, not everything
+    where = { ...where, '$ticket.departmentId$': await departmentsFor(req.user, 'reports.view_department') };
   } else if (scope === 'own') {
     where = { ...where, '$ticket.assigneeId$': req.user.id };
   } else if (scope === 'all' && requestedDepartmentId) {
@@ -87,13 +87,13 @@ const csat = asyncHandler(async (req, res) => {
 async function buildCustomerHappinessReport(req) {
   const range = await parseDateRange(req.query);
   // Scoped like every other report (S12): 'all' may pick a department,
-  // 'department' is pinned to the reader's own, 'own' sees only surveys on
+  // 'department' is pinned to the reader's, 'own' sees only surveys on
   // tickets assigned to the reader.
   const scope = await getUserReportScope(req.user.id);
   let deptId = null;
   let userId = null;
   if (scope === 'all') deptId = parseDepartmentId(req.query);
-  else if (scope === 'department') deptId = req.user.departmentId || -1; // no department -> match nothing
+  else if (scope === 'department') deptId = await departmentsFor(req.user, 'reports.view_department');
   else userId = req.user.id;
 
   const companyWhere = await companyFilterWhere(req.user, req.query.companyId);

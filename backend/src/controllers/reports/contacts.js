@@ -23,7 +23,7 @@ async function buildContactsReport(req) {
   const range = await parseDateRange(req.query);
   const deptId = parseDepartmentId(req.query);
 
-  const contactWhere = contactDeptWhere({}, scope, req.user, deptId, await companyFilterWhere(req.user, req.query.companyId));
+  const contactWhere = await contactDeptWhere({}, scope, req.user, deptId, await companyFilterWhere(req.user, req.query.companyId));
   const contacts = await Contact.findAll({
     where: contactWhere,
     include: [{ model: Department, as: 'department', attributes: ['id', 'name'] }],

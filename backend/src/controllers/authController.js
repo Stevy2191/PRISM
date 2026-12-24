@@ -5,7 +5,7 @@ const { authenticate: ldapAuthenticate, isAccountActive, isConfigured: isLdapCon
 const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const { secureCookieBlocked, SESSION_COOKIE_BLOCKED_MESSAGE } = require('../middleware/sessionCookie');
-const { resolveUserPermissions, hasPermission } = require('../services/permissionService');
+const { resolveUserPermissions, hasPermission, contactDepartments } = require('../services/permissionService');
 const { validatePassword, describeProblems } = require('../utils/passwordPolicy');
 const { getAllSettings } = require('./settingsController');
 
@@ -427,7 +427,8 @@ const changePassword = asyncHandler(async (req, res) => {
 // Consumed by the frontend to show/hide UI (buttons, menu items, tabs).
 const myPermissions = asyncHandler(async (req, res) => {
   const permissions = await resolveUserPermissions(req.user.id);
-  res.json({ permissions });
+  // Whose contacts they work with when they can't see everyone's.
+  res.json({ permissions, contactDepartmentIds: await contactDepartments(req.user) });
 });
 
 module.exports = {

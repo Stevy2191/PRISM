@@ -7,7 +7,7 @@ const {
   Department, Contact, CustomField, TicketFieldValue,
   Company, CompanyCatalogItem,
 } = require('../models');
-const { getUserReportScope } = require('./permissionService');
+const { getUserReportScope, departmentsFor } = require('./permissionService');
 const { andWhere, companyFilterWhere } = require('./recordScope');
 const { getTicketStatusBuckets } = require('./statusBehavior');
 const { computeProjectCompletion } = require('./projectCompletion');
@@ -136,7 +136,7 @@ async function loadTicketRecords(req, filters) {
 
   // dueDate is a calendar date: compare it as dates, not as zone instants.
   let where = modelDateField === 'dueDate' ? rc.dateOnlyWhere('dueDate', range) : rc.dateWhere(modelDateField, range);
-  where = rc.ticketScopeWhere(where, scope, req.user, filters.departmentId || null);
+  where = await rc.ticketScopeWhere(where, scope, req.user, filters.departmentId || null);
   if (filters.status) where.status = filters.status;
   if (filters.priority) where.priority = filters.priority;
   // ANDed, never assigned: 'own' scope puts its restriction on assigneeId,
@@ -221,7 +221,7 @@ async function loadProjectRecords(req, filters) {
   const dateField = filters.dateField === 'closedAt' ? 'closedAt' : (filters.dateField === 'dueDate' ? 'dueDate' : 'createdAt');
 
   let where = dateField === 'dueDate' ? rc.dateOnlyWhere('dueDate', range) : rc.dateWhere(dateField, range);
-  where = rc.projectScopeWhere(where, scope, req.user, filters.departmentId || null);
+  where = await rc.projectScopeWhere(where, scope, req.user, filters.departmentId || null);
   if (filters.status) where.status = filters.status;
   // ANDed, never assigned — see loadTicketRecords (S16).
   if (filters.assigneeId) where = andWhere(where, { assignedToUserId: filters.assigneeId });
@@ -282,7 +282,7 @@ async function loadTimeEntryRecords(req, filters) {
   // Q9: by work date. Filters are ANDed onto the reader's scope (S16).
   let where = rc.dateOnlyWhere('entryDate', range);
   const deptOf = (id) => ({ [Op.or]: [{ '$ticket.departmentId$': id }, { '$project.ownerDepartmentId$': id }] });
-  if (scope === 'department') where = andWhere(where, deptOf(req.user.departmentId || -1)); // no department -> match nothing, not everything
+  if (scope === 'department') where = andWhere(where, deptOf(await departmentsFor(req.user, 'reports.view_department')));
   else if (scope === 'own') where = andWhere(where, { userId: req.user.id });
   else if (scope === 'all' && filters.departmentId) where = andWhere(where, deptOf(filters.departmentId));
   if (filters.assigneeId) where = andWhere(where, { userId: filters.assigneeId });
@@ -325,8 +325,9 @@ async function loadExpenseMaterialRecords(req, filters) {
   let expenseWhere = rc.dateOnlyWhere('entryDate', range);
   let materialWhere = rc.dateWhere('createdAt', range);
   if (scope === 'department') {
-    expenseWhere = { ...expenseWhere, '$project.ownerDepartmentId$': req.user.departmentId || -1 }; // no department -> match nothing, not everything
-    materialWhere = { ...materialWhere, '$project.ownerDepartmentId$': req.user.departmentId || -1 };
+    const mine = await departmentsFor(req.user, 'reports.view_department');
+    expenseWhere = { ...expenseWhere, '$project.ownerDepartmentId$': mine };
+    materialWhere = { ...materialWhere, '$project.ownerDepartmentId$': mine };
   } else if (scope === 'own') {
     // Own scope means the projects the reader leads, as in projectScopeWhere (S17).
     expenseWhere = { ...expenseWhere, '$project.assignedToUserId$': req.user.id };
@@ -388,7 +389,7 @@ async function loadContactRecords(req, filters) {
   const scope = await getUserReportScope(req.user.id);
   const range = await rc.parseDateRange(filters);
   let contactWhere = rc.dateWhere('createdAt', range);
-  contactWhere = rc.contactDeptWhere(contactWhere, scope, req.user, filters.departmentId || null);
+  contactWhere = await rc.contactDeptWhere(contactWhere, scope, req.user, filters.departmentId || null);
   if (filters.status) contactWhere.status = filters.status;
 
   const contacts = await Contact.findAll({
