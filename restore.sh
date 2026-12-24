@@ -40,8 +40,9 @@ fi
 unset BACKUP_PASSWORD
 
 # The restored data is encrypted with the backup's secrets, so .env takes them.
+umask 077 # copies of .env are private from the first byte
+rm -f .env.before-restore .env.new
 cp .env .env.before-restore
-chmod 600 .env.before-restore
 for KEY in SESSION_SECRET ENCRYPTION_KEY; do
   VALUE="$(sed -n "s/^${KEY}=//p" <<<"$SECRETS")"
   grep -v "^${KEY}=" .env >.env.new || true

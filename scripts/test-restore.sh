@@ -82,4 +82,5 @@ healthy
 [[ "$(docker compose exec -T -u node backend cat /uploads/1/file.txt)" == "an attachment" ]] || fail "the attachment isn't there"
 [[ "$(setting SESSION_SECRET; setting ENCRYPTION_KEY)" == "$SECRETS" ]] || fail ".env doesn't have the backup's secrets"
 grep -q '^BACKUP_PASSWORD=new-backup-password$' .env || fail ".env lost a setting"
+[[ "$(stat -c %a .env.before-restore)" == 600 ]] || fail "others can read .env.before-restore"
 echo "== A backup made on one install restored onto another"
