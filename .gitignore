@@ -156,6 +156,9 @@ vite.config.ts.timestamp-*
 # Agent packages built by CI (8a), served by the backend image
 backend/agent-dist/
 
+# PRISM's backups (docker-compose.yml)
+backups/
+
 # The test certificate setup.sh makes (docker-compose.tls.yml)
 certs/
 .prism-test-ca/

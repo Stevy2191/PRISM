@@ -361,13 +361,15 @@ locked, PRISM doesn't try its password against Active Directory either. Single
 sign-on isn't affected.
 
 **Second step.** After the password, everyone with a local or directory account
-enters a code from an authenticator app (any app works). It can't be turned
-off. The first sign-in sets it up: scan the QR code, enter a code, and save the
-10 recovery codes. Each recovery code works once, for when the phone is lost.
+enters a code from an authenticator app (any app works) or uses a passkey. It
+can't be turned off. The first sign-in sets it up: scan the QR code and enter a
+code, or create a passkey, then save the 10 recovery codes. Each recovery code
+works once, for when the phone is lost.
 Single sign-on users don't see this; the identity provider handles it.
 
-- Replace the app or get new recovery codes under **Settings › You › Sign-in
-  security**. PRISM asks for a code first.
+- Add or remove passkeys, replace the app or get new recovery codes under
+  **Settings › You › Sign-in security**. PRISM checks it's you first, and always
+  leaves you a passkey or an authenticator app.
 - Lost both? Someone who can edit users, and has at least the same
   access as that person, opens the account under **Settings ›
   People & access › Users** and picks **Lost second step** (an administrator's
@@ -380,7 +382,19 @@ Single sign-on users don't see this; the identity provider handles it.
 - After the update that added this, everyone signs in again once. API keys and
   Claude connections aren't affected.
 
+**Passkeys.** Anyone with a local or directory account can create passkeys and
+sign in with one: a face, fingerprint or device PIN instead of the password and
+the code.
+
+- PRISM needs an `https://` address with a name, not an IP address, in
+  `PUBLIC_APP_URL`. Passkeys belong to that name: change it, and everyone makes
+  new ones.
+- For a directory account, PRISM asks Active Directory at each passkey sign-in
+  whether the account is still there, enabled and not expired.
+- When single sign-on is required, passkeys follow the same rule as passwords.
+
 For developers: `services/secondStep` holds the codes and the lock,
+`passkeys.js` in it the passkeys (public keys only), and
 `services/sessions.js` the two stages of a sign-in. After the password a
 session only holds `pending`, and `middleware/auth` accepts it once the second
 step is done. Authenticator secrets are encrypted with `ENCRYPTION_KEY`, and
@@ -577,8 +591,19 @@ docker compose pull
 ## API keys and the API
 
 Scripts and tools authenticate with an `X-API-Key` header instead of a session
-cookie. Create a key under **Settings › People & access › API keys**; it is
-shown **once** and stored hashed. Revoke it from the same page.
+cookie. An administrator creates one under **Settings › People & access › API
+keys** and chooses:
+
+- **What it can do:** None, Read or Change for each area (tickets, contacts,
+  companies, assets, projects, knowledge base, time, reports). It never does
+  more than its owner can.
+- **When it ends:** 30 days, 90 days or 1 year. The same page sets the longest
+  time allowed.
+- **Where it works from** (optional): IP addresses or ranges, such as
+  `10.0.5.0/24`.
+
+It is shown **once** and stored hashed. Revoke it from the same page. No API key
+reaches users, settings, sign-in, money, agent install keys or stored secrets.
 
 ```bash
 curl -H "X-API-Key: prism_xxxxxxxx..." https://your-host/api/v1/tickets
@@ -592,7 +617,14 @@ knowledge base, reports and settings. Responses are JSON; errors look like:
 { "error": true, "message": "Ticket not found", "code": "NOT_FOUND" }
 ```
 
-A key acts with its owner's permissions.
+An API key that isn't allowed to do something gets a 403 with the code
+`API_KEY_SCOPE`, or `API_KEY_ADDRESS` from the wrong address. Global search needs
+Read on tickets, contacts, companies, assets, projects and the knowledge base.
+API keys from before these limits still do all their owner can; the page asks
+to replace them.
+
+For developers: `services/apiKeyScopes` lists what each area covers. A route
+that isn't listed there is closed to API keys.
 
 ### Claude (MCP)
 
@@ -679,7 +711,40 @@ prism/
 - **Audit log:** every change writes who did what to what; see **Settings ›
   System › Audit log**.
 - **Sessions** are stored in MariaDB and survive restarts.
-- **Backups:** back up the MariaDB database and the `uploads_data` volume.
+- **Backups** run every night; see below.
+
+### Backups
+
+Every night at 2:00 (your organization's time zone) PRISM saves one encrypted
+file with everything: the database, the attachments, and the secrets in `.env`
+that the data needs. It reads each file back to check it and keeps the newest
+14. If a backup fails, administrators get a notification and PRISM tries again
+every hour. Each one is in the audit log.
+
+- `setup.sh` makes the backup password (`BACKUP_PASSWORD` in `.env`) and shows
+  it once. **Keep it somewhere other than the server.** Nobody can open a
+  backup without it, and each backup needs the password it was made with.
+- Installed before backups existed? Run `./setup.sh` again and keep your
+  settings, or set `BACKUP_PASSWORD` yourself and run `docker compose up -d`.
+- The files are in `backups/` next to `docker-compose.yml`. A backup on the same
+  machine doesn't survive losing the machine: copy the folder elsewhere, or
+  point `BACKUP_FOLDER` at a network share.
+- `BACKUP_TIME` and `BACKUP_KEEP` change when they run and how many are kept.
+- Back up now: `docker compose exec -u node backend npm run backup`
+
+**Restore**, on the same machine or a new one:
+
+1. On a new machine, install PRISM with `./setup.sh` first (the same version or
+   a newer one).
+2. Run `./restore.sh path/to/prism-….prismbackup` and enter the backup's
+   password.
+
+The backup **replaces** all data in that PRISM. The file is checked first, so a
+wrong password or a damaged file changes nothing. Everyone signs in again with
+their old password and second step. Passkeys work if the address stays the same.
+
+For developers: `services/backup` makes, checks and restores the files;
+`sealedFile.js` describes the format.
 
 ## License
 

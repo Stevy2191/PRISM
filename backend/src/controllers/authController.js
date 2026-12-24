@@ -1,7 +1,7 @@
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
 const { User, TeamMember, Role, sequelize } = require('../models');
-const { authenticate: ldapAuthenticate, isConfigured: isLdapConfigured } = require('../config/ldap');
+const { authenticate: ldapAuthenticate, isAccountActive, isConfigured: isLdapConfigured } = require('../config/ldap');
 const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const { secureCookieBlocked, SESSION_COOKIE_BLOCKED_MESSAGE } = require('../middleware/sessionCookie');
@@ -12,6 +12,7 @@ const { getAllSettings } = require('./settingsController');
 const { isOwner } = require('../services/ownership');
 const { destroyOtherSessionsForUser, signIn, startPending } = require('../services/sessions');
 const secondStep = require('../services/secondStep');
+const passkeys = require('../services/secondStep/passkeys');
 const { isLocked, recordFailedLogin, clearFailedLogins } = require('../services/loginLockout');
 
 const primaryRoleInclude = [{ model: Role, as: 'primaryRole' }];
@@ -57,7 +58,8 @@ const login = asyncHandler(async (req, res) => {
 
   await user.update(clearFailedLogins);
   await startPending(req, user, method);
-  res.json({ secondStep: (await secondStep.hasSecondStep(user.id)) ? 'code' : 'setup' });
+  const methods = await secondStep.methods(user.id);
+  res.json({ secondStep: methods.authenticator || methods.passkey ? 'code' : 'setup', methods });
 });
 
 // The account whose password was just given, waiting for its second step.
@@ -71,7 +73,7 @@ async function pendingUser(req) {
 }
 
 async function finishSignIn(req, user, how) {
-  const { method } = req.session.pending;
+  const method = req.session.pending?.method || 'passkey';
   await signIn(req, user, how);
   await user.update({ lastLogin: new Date() });
   await writeAudit(req, 'auth.login', 'User', user.id, { method, secondStep: how });
@@ -115,6 +117,58 @@ const loginConfirmAuthenticator = asyncHandler(async (req, res) => {
   res.json({ ...(await finishSignIn(req, user, 'authenticator')), recoveryCodes });
 });
 
+// GET /auth/login/options — PUBLIC. The address passkeys work at, or null.
+const loginOptions = asyncHandler(async (req, res) => {
+  res.json({ passkeyOrigin: passkeys.site()?.origin || null });
+});
+
+// POST /auth/login/passkey/options
+// After a password: that person's passkeys. Before one: any.
+const loginPasskeyOptions = asyncHandler(async (req, res) => {
+  const user = req.body?.secondStep ? await pendingUser(req) : null;
+  res.json(await passkeys.authenticationOptions(req, 'sign-in', user));
+});
+
+// A passkey skips the password, so what the password would have checked is
+// checked here: single sign-on only, and whether the directory still knows them.
+async function assertPasskeyLoginAllowed(user) {
+  if (!user || !user.isActive) throw new ApiError(401, 'This account has been deactivated', 'ACCOUNT_DEACTIVATED');
+  await assertPasswordLoginAllowed(user);
+  if (user.isLocalAccount) return;
+  let active = false;
+  try {
+    active = (await isLdapConfigured()) && (await isAccountActive(user.username));
+  } catch {
+    throw new ApiError(502, 'Unable to reach the directory server', 'LDAP_ERROR');
+  }
+  if (!active) throw new ApiError(401, 'This account can\'t sign in here. Ask your administrator.', 'ACCOUNT_DEACTIVATED');
+}
+
+// POST /auth/login/passkey
+// Body: { response, secondStep? }
+const loginPasskey = asyncHandler(async (req, res) => {
+  const pending = req.body?.secondStep ? await pendingUser(req) : null;
+  const userId = await passkeys.verifyAuthentication(req, 'sign-in', req.body?.response, pending?.id);
+  const user = pending || await User.findByPk(userId, { include: primaryRoleInclude });
+  if (!pending) {
+    await assertPasskeyLoginAllowed(user);
+    if (secureCookieBlocked(req)) throw new ApiError(500, SESSION_COOKIE_BLOCKED_MESSAGE, 'SESSION_COOKIE_BLOCKED');
+    delete req.session.pending;
+  }
+  res.json(await finishSignIn(req, user, 'passkey'));
+});
+
+// First sign-in with a passkey instead of an authenticator app.
+const loginNewPasskeyOptions = asyncHandler(async (req, res) => {
+  const user = await pendingUserWithoutSecondStep(req);
+  res.json(await passkeys.registrationOptions(req, user, await appName()));
+});
+const loginNewPasskey = asyncHandler(async (req, res) => {
+  const user = await pendingUserWithoutSecondStep(req);
+  const recoveryCodes = await secondStep.addPasskey(req, user, req.body);
+  res.json({ ...(await finishSignIn(req, user, 'passkey')), recoveryCodes });
+});
+
 // The signed-in person's own second step. Changing it needs a code entered in
 // the last few minutes, so an unattended browser can't be used to replace it.
 const CONFIRM_MINUTES = 5;
@@ -124,11 +178,16 @@ const mySecondStep = asyncHandler(async (req, res) => {
 });
 
 // POST /auth/second-step/confirm
-// Body: { code } or { recoveryCode }
+// Body: { code }, { recoveryCode } or { passkey }
 const confirmSecondStep = asyncHandler(async (req, res) => {
-  await secondStep.verify(req, req.user.id, req.body);
+  if (req.body?.passkey) await passkeys.verifyAuthentication(req, 'confirm', req.body.passkey, req.user.id);
+  else await secondStep.verify(req, req.user.id, req.body);
   req.session.confirmedAt = Date.now();
   res.json({ ok: true });
+});
+
+const confirmPasskeyOptions = asyncHandler(async (req, res) => {
+  res.json(await passkeys.authenticationOptions(req, 'confirm', req.user));
 });
 
 // Middleware for the routes that change it.
@@ -150,6 +209,27 @@ const confirmAuthenticator = asyncHandler(async (req, res) => {
   const recoveryCodes = await secondStep.confirmAuthenticator(req, req.user, req.body?.code);
   await destroyOtherSessionsForUser(req.user.id, req.sessionID);
   res.json({ recoveryCodes });
+});
+
+const removeAuthenticator = asyncHandler(async (req, res) => {
+  await secondStep.removeAuthenticator(req, req.user);
+  await destroyOtherSessionsForUser(req.user.id, req.sessionID);
+  res.json({ ok: true });
+});
+
+const newPasskeyOptions = asyncHandler(async (req, res) => {
+  res.json(await passkeys.registrationOptions(req, req.user, await appName()));
+});
+
+// Body: { response, name }
+const addPasskey = asyncHandler(async (req, res) => {
+  res.status(201).json({ recoveryCodes: await secondStep.addPasskey(req, req.user, req.body) });
+});
+
+const removePasskey = asyncHandler(async (req, res) => {
+  await secondStep.removePasskey(req, req.user, req.params.id);
+  await destroyOtherSessionsForUser(req.user.id, req.sessionID);
+  res.json({ ok: true });
 });
 
 const renewRecoveryCodes = asyncHandler(async (req, res) => {
@@ -352,5 +432,7 @@ const myPermissions = asyncHandler(async (req, res) => {
 
 module.exports = {
   login, loginSecondStep, loginStartAuthenticator, loginConfirmAuthenticator, logout, me, changePassword, myPermissions,
+  loginOptions, loginPasskeyOptions, loginPasskey, loginNewPasskeyOptions, loginNewPasskey,
+  confirmPasskeyOptions, removeAuthenticator, newPasskeyOptions, addPasskey, removePasskey,
   mySecondStep, confirmSecondStep, requireConfirmed, startAuthenticator, confirmAuthenticator, renewRecoveryCodes,
 };

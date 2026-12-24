@@ -10,11 +10,29 @@ backend start.
 
 ## Unreleased
 
+**Nightly backups.** PRISM saves an encrypted backup of everything each night,
+once it has a `BACKUP_PASSWORD`. To turn them on: get the new
+`docker-compose.yml` and `setup.sh`, run `./setup.sh`, and keep your settings.
+It shows the password once; store it somewhere other than the server.
+`./restore.sh` restores one. See Backups in the README.
+
+**API keys have limits.** Only administrators create them now, and each new one
+says what it can read or change, ends after at most a year, and can be tied to
+IP addresses. Existing API keys keep working with all their owner's
+permissions; Settings › People & access › API keys lists them to replace.
+
+**The sign-in page has a new background:** a split-flap board of made-up
+tickets, with your app name and tagline along the bottom. An uploaded logo
+shows in the sign-in card. The *Bullet points* setting under Your company is
+gone with the old panel. People whose device asks for less motion see a still
+board.
+
 **Signing in takes a second step.** After the password, everyone enters a code
-from an authenticator app. After this update everyone signs in again once and
-sets it up, so tell people first and check that the server's clock is right.
-Single sign-on users, API keys and Claude connections aren't affected. If
-nobody can sign in, see *Second step* in the README.
+from an authenticator app or uses a passkey. After this update everyone signs
+in again once and sets it up, so tell people first and check that the server's
+clock is right. Passkeys need an `https://` name in `PUBLIC_APP_URL`. Single
+sign-on users, API keys and Claude connections aren't affected. If nobody can
+sign in, see *Second step* in the README.
 
 **More dependable incoming email.** Each email is filed once. One that can't be
 filed is set aside after three tries in a **PRISM Failed** mailbox folder, and

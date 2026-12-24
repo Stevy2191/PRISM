@@ -1,0 +1,38 @@
+/* Split-flap tiles. The status colors match a ticket's status in the app. */
+.flap-board {
+  background: var(--color-bg);
+  font-family: 'Barlow Condensed', sans-serif;
+  font-weight: 600;
+  text-anchor: middle;
+  white-space: pre;
+}
+.flap-hinge { stroke: var(--color-bg); }
+
+[data-theme='light'] .flap-tile { fill: #e6eaf1; }
+[data-theme='light'] .flap-turning { fill: #d9dfea; }
+[data-theme='light'] .flap-dim { fill: #b4becf; }
+[data-theme='light'] .flap-open { fill: #6e86dc; }
+[data-theme='light'] .flap-waiting { fill: #cb9a4c; }
+[data-theme='light'] .flap-closed { fill: #63ae88; }
+[data-theme='light'] .flap-name-open { fill: #2448c9; }
+[data-theme='light'] .flap-name-waiting { fill: #95600c; }
+[data-theme='light'] .flap-name-closed { fill: #17754a; }
+
+[data-theme='dark'] .flap-tile { fill: #171d2a; }
+[data-theme='dark'] .flap-turning { fill: #1f2738; }
+[data-theme='dark'] .flap-dim { fill: #464d66; }
+[data-theme='dark'] .flap-open { fill: #7d86ab; }
+[data-theme='dark'] .flap-waiting { fill: #8d6e47; }
+[data-theme='dark'] .flap-closed { fill: #4c846d; }
+[data-theme='dark'] .flap-name-open { fill: #93a6fa; }
+[data-theme='dark'] .flap-name-waiting { fill: #f0b561; }
+[data-theme='dark'] .flap-name-closed { fill: #5fd09b; }
+
+/* Room for the name row under the sign-in card. */
+.flap-page { padding-bottom: calc(6.25vw + 32px); }
+.flap-narrow { display: none; }
+@media (max-width: 760px) {
+  .flap-page { padding-bottom: calc(19.7vw + 28px); }
+  .flap-wide { display: none; }
+  .flap-narrow { display: block; }
+}

@@ -5,7 +5,7 @@
 # stack with no manual steps.
 set -e
 
-# The container starts as root only to hand the uploads volume to the
+# The container starts as root only to hand the uploads and backups folders to the
 # unprivileged "node" user (a volume from an older PRISM is root's), then runs
 # everything as that user: a flaw in the app can't act as root in here.
 if [ "$(id -u)" = "0" ]; then
@@ -15,8 +15,15 @@ if [ "$(id -u)" = "0" ]; then
     echo "[entrypoint] handing $uploads to the node user (once)..."
     chown -R node:node "$uploads" || echo "[entrypoint] warning: could not hand $uploads to the node user"
   fi
+  # A network share may refuse; then it only has to let "node" write.
+  if [ "$(stat -c %U /backups 2>/dev/null)" != "node" ]; then
+    chown node:node /backups 2>/dev/null || echo "[entrypoint] warning: could not hand /backups to the node user" >&2
+  fi
   exec su-exec node "$0" "$@"
 fi
+
+# Another command, such as restore.sh's: run it instead of the server.
+[ "$#" -gt 0 ] && exec "$@"
 
 # Settings problems are reported before anything touches the database.
 node -e "require('./src/config/validateEnv').validateEnv()"

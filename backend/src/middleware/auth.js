@@ -1,7 +1,8 @@
 // Authentication middleware.
 // Accepts either a session cookie (browser clients) or an X-API-Key header.
 const { User, Role } = require('../models');
-const { resolveApiKey: resolveKey } = require('../services/apiKeys');
+const { resolveApiKey } = require('../services/apiKeys');
+const { assertScope } = require('../services/apiKeyScopes');
 const { ApiError } = require('./error');
 const { userIdForGrant } = require('../mcp/internalApi');
 const { noteOwnerLevel } = require('../services/permissionService');
@@ -31,10 +32,12 @@ async function authenticate(req, res, next) {
     // 1. API key auth
     const apiKeyHeader = req.get('X-API-Key');
     if (apiKeyHeader) {
-      const user = await resolveApiKey(apiKeyHeader);
-      if (!user) {
+      const apiKey = await resolveApiKey(apiKeyHeader, { ip: req.ip, userInclude: primaryRoleInclude });
+      if (!apiKey) {
         return next(new ApiError(401, 'Invalid or expired API key', 'INVALID_API_KEY'));
       }
+      assertScope(apiKey, req);
+      const { user } = apiKey;
       noteOwnerLevel(user);
       req.user = user;
       req.authMethod = 'apikey';
@@ -66,9 +69,4 @@ async function authenticate(req, res, next) {
   }
 }
 
-// The active user an API key belongs to, or null (services/apiKeys).
-function resolveApiKey(plaintext) {
-  return resolveKey(plaintext, { userInclude: primaryRoleInclude });
-}
-
-module.exports = { authenticate, resolveApiKey };
+module.exports = { authenticate };

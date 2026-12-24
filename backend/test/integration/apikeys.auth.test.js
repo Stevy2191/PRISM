@@ -17,13 +17,13 @@ const asKey = (key) => request(app()).get(`${API}/auth/me`).set('X-API-Key', key
 let alice;
 beforeEach(async () => {
   await resetData();
-  alice = await createUserAndLogin({ username: 'alice', roleName: ROLE.TECHNICIAN });
+  alice = await createUserAndLogin({ username: 'alice', legacyRole: 'admin', roleName: ROLE.ADMIN });
 });
 afterEach(() => jest.restoreAllMocks());
 afterAll(closeDb);
 
-async function newKey(agent = alice.agent, body = { name: 'Script' }) {
-  const res = await agent.post(`${API}/apikeys`).send(body);
+async function newKey(agent = alice.agent, body = {}) {
+  const res = await agent.post(`${API}/apikeys`).send({ name: 'Script', days: 30, scopes: { tickets: 'read' }, ...body });
   expect(res.status).toBe(201);
   return res.body;
 }
@@ -65,7 +65,8 @@ it('a wrong key is refused, even one that shares the stored prefix', async () =>
 });
 
 it('expired and revoked keys, and keys of a deactivated user, are refused', async () => {
-  const expired = await newKey(alice.agent, { name: 'Old', expiresAt: '2020-01-01T00:00:00Z' });
+  const expired = await newKey();
+  await models.ApiKey.update({ expiresAt: new Date(Date.now() - 1000) }, { where: { id: expired.apiKey.id } });
   expect((await asKey(expired.key)).status).toBe(401);
 
   const revoked = await newKey();
@@ -128,4 +129,73 @@ it('checking a key no longer holds up other people\'s requests', async () => {
   expect(results.every((r) => r.status === 200)).toBe(true);
   // bcrypt at cost 12 took ~0.37 s per key check, ~3 s for these eight.
   expect(Date.now() - started).toBeLessThan(1500);
+});
+
+describe('limits', () => {
+  afterEach(() => models.SystemSettings.destroy({ where: { key: 'apikeys.maxDays' } }));
+  const call = (key, method, path) => request(app())[method](`${API}${path}`).set('X-API-Key', key).send({});
+
+  it('a key reaches only its areas, and reading is not changing', async () => {
+    const { key } = await newKey(alice.agent, { scopes: { tickets: 'read', assets: 'change' } });
+    expect((await call(key, 'get', '/tickets')).status).toBe(200);
+    expect((await call(key, 'get', '/Tickets/')).status).toBe(200);
+    expect((await call(key, 'get', '/ticket-statuses')).status).toBe(200);
+    expect((await call(key, 'post', '/tickets')).body.code).toBe('API_KEY_SCOPE');
+    expect((await call(key, 'post', '/ticket-statuses')).body.code).toBe('API_KEY_SCOPE');
+    expect((await call(key, 'get', '/contacts')).body.code).toBe('API_KEY_SCOPE');
+    expect((await call(key, 'get', '/search?q=a')).body.code).toBe('API_KEY_SCOPE');
+    expect((await call(key, 'post', '/assets')).body.code).toBe('VALIDATION_ERROR'); // let through
+  });
+
+  it('no key reaches users, settings, sign-in, secrets or other API keys', async () => {
+    const all = Object.fromEntries(['tickets', 'contacts', 'companies', 'assets', 'projects', 'knowledge', 'time', 'reports'].map((a) => [a, 'change']));
+    const { key } = await newKey(alice.agent, { scopes: all });
+    const refused = [
+      ['get', '/users'], ['get', '/settings'], ['get', '/apikeys'], ['get', '/roles'], ['get', '/audit-log'], ['get', '/auth/second-step'],
+      ['post', '/auth/change-password'], ['get', '/companies/1/agent-keys'], ['post', '/devices/1/people/confirm'], ['get', '/Companies/1/M365'], ['post', '/contacts/1/portal-invite'],
+      ['get', '/licenses/1/reveal-key'], ['post', '/tickets/1/forms/1/secrets/a/reveal'], ['get', '/money/invoices'],
+    ];
+    for (const [method, path] of refused) {
+      expect([path, (await call(key, method, path)).body.code]).toEqual([path, 'API_KEY_SCOPE']); // eslint-disable-line no-await-in-loop
+    }
+    expect((await call(key, 'get', '/search?q=a')).status).toBe(200);
+  });
+
+  it('works only from its addresses', async () => {
+    const elsewhere = await newKey(alice.agent, { allowedIps: '10.0.4.12, 10.0.5.0/24' });
+    expect((await call(elsewhere.key, 'get', '/tickets')).body.code).toBe('API_KEY_ADDRESS');
+    const here = await newKey(alice.agent, { allowedIps: '127.0.0.0/8 ::1' });
+    expect((await call(here.key, 'get', '/tickets')).status).toBe(200);
+  });
+
+  it('must end, say what it can do, and list real addresses', async () => {
+    const bad = [{ days: undefined }, { days: 9999 }, { scopes: {} }, { scopes: { users: 'read' } }, { scopes: { tickets: 'admin' } },
+      { scopes: { constructor: 'read' } }, { allowedIps: '10.0.0.0/33' }, { allowedIps: 'example.com' }];
+    for (const body of bad) {
+      const res = await alice.agent.post(`${API}/apikeys`).send({ name: 'Bad', days: 30, scopes: { tickets: 'read' }, ...body }); // eslint-disable-line no-await-in-loop
+      expect([body, res.status]).toEqual([body, 400]);
+    }
+  });
+
+  it('new keys follow the longest time allowed', async () => {
+    expect((await alice.agent.put(`${API}/apikeys/policy`).send({ maxDays: 45 })).status).toBe(400);
+    expect((await alice.agent.put(`${API}/apikeys/policy`).send({ maxDays: 30 })).status).toBe(200);
+    expect((await alice.agent.get(`${API}/apikeys`)).body.maxDays).toBe(30);
+    expect((await alice.agent.post(`${API}/apikeys`).send({ name: 'Long', days: 90, scopes: { tickets: 'read' } })).status).toBe(400);
+  });
+
+  it('only administrators make, see or revoke them, and only signed in', async () => {
+    const { apiKey } = await newKey();
+    const tech = await createUserAndLogin({ username: 'tech', roleName: ROLE.TECHNICIAN });
+    expect((await tech.agent.get(`${API}/apikeys`)).status).toBe(403);
+    expect((await tech.agent.post(`${API}/apikeys`).send({ name: 'Mine', days: 30, scopes: { tickets: 'read' } })).status).toBe(403);
+    expect((await tech.agent.delete(`${API}/apikeys/${apiKey.id}`)).status).toBe(403);
+  });
+
+  it('a key from before limits keeps working, but can\'t make another', async () => {
+    const { key, apiKey } = await newKey();
+    await models.ApiKey.update({ scopes: null }, { where: { id: apiKey.id } });
+    expect((await call(key, 'get', '/users')).status).toBe(200);
+    expect((await call(key, 'post', '/apikeys')).body.code).toBe('SESSION_REQUIRED');
+  });
 });

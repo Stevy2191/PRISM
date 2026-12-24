@@ -462,10 +462,19 @@ ENVEOF
   success ".env written."
 fi
 
+# An existing .env too, before anything new goes into it.
+protect_env
+
+# Nightly backups need a password. An .env from before they existed gets one.
+NEW_BACKUP_PASSWORD=""
+if [[ -z "$(env_get BACKUP_PASSWORD)" ]]; then
+  NEW_BACKUP_PASSWORD="$(gen_password)"
+  env_set BACKUP_PASSWORD "$NEW_BACKUP_PASSWORD"
+fi
+
 # When keeping an existing .env, read APP_PORT from it so the health check and
 # summary URL reflect the actual configured port.
 if [[ "$SKIP_CONFIG" == true ]]; then
-  protect_env
   APP_PORT="$(grep -E '^APP_PORT=' "$ENV_FILE" 2>/dev/null | cut -d= -f2 | tr -d '[:space:]')"
   APP_PORT="${APP_PORT:-80}"
 
@@ -647,6 +656,13 @@ if [[ "$SKIP_CONFIG" == false ]]; then
     echo -e "  To enable AD later, edit .env and fill in the LDAP_* variables, then restart:"
     echo -e "  ${CYAN}${COMPOSE} up -d${RESET}"
   fi
+fi
+
+if [[ -n "$NEW_BACKUP_PASSWORD" ]]; then
+  echo ""
+  echo -e "  ${BOLD}Backup password:${RESET}  ${BOLD}${RED}${NEW_BACKUP_PASSWORD}${RESET}"
+  echo -e "  Keep it somewhere other than this server: without it, a backup can't be restored."
+  echo -e "  Backups run every night at 2:00 into ${SCRIPT_DIR}/backups. Copy them to another machine too."
 fi
 
 if [[ "$TLS_ON" == true ]]; then

@@ -26,10 +26,13 @@ grep -q 'Password:.*[0-9a-f]\{20\}' "$WORK/out" || fail "the made-up password wa
 grep -Eq '^DB_PASSWORD=[0-9a-f]{64}$' .env || fail "no database password"
 grep -Eq '^DB_ROOT_PASSWORD=[0-9a-f]{64}$' .env || fail "no database root password"
 
-# An older install, kept as it is: made private, the password removed only on a yes.
+# An older install, kept as it is: made private, given a backup password, the
+# administrator's password removed only on a yes.
 sed -i 's/^BOOTSTRAP_LOCAL_PASSWORD=.*/BOOTSTRAP_LOCAL_PASSWORD=from-before/' .env
+sed -i '/^BACKUP_PASSWORD=/d' .env
 chmod 644 .env
 setup n n
+grep -Eq '^BACKUP_PASSWORD=.{16}' .env || fail "an existing .env got no backup password"
 [[ "$(mode .env)" == 600 ]] || fail "an existing .env stayed readable by others"
 grep -qx 'BOOTSTRAP_LOCAL_PASSWORD=from-before' .env || fail "the password was removed without a yes"
 setup n y

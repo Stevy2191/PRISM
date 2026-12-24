@@ -75,11 +75,13 @@ jobs:
         # Fails on high or critical advisories; moderates are reviewed by hand.
         run: npm audit --omit=dev --audit-level=high
 
-      # A throwaway Kerberos server, for the Windows sign-in tests.
-      - name: Install Kerberos
+      # A throwaway Kerberos server, for the Windows sign-in tests, and
+      # mariadb-dump, for the backup tests.
+      - name: Install Kerberos and the MariaDB client
         run: |
           sudo apt-get -o Acquire::Retries=5 update -q
-          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends krb5-kdc krb5-admin-server krb5-user
+          sudo DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=5 install -y -q --no-install-recommends krb5-kdc krb5-admin-server krb5-user mariadb-client
+          mariadb-dump --version
 
       - name: Apply migrations to the test schema
         working-directory: ./backend
@@ -92,7 +94,7 @@ jobs:
         run: npm test
 
   backend-image:
-    name: Backend image builds
+    name: Backend image, backup and restore
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -100,7 +102,11 @@ jobs:
 
       # Not pushed. Catches a native package that doesn't build on Alpine.
       - name: Build
-        run: docker buildx build --build-context mcp=./mcp ./backend
+        run: docker buildx build --load -t prism-backend-test --build-context mcp=./mcp ./backend
+
+      # One install's backup restored into another, both in Docker.
+      - name: Restore onto a second install
+        run: scripts/test-restore.sh prism-backend-test
 
   mcp:
     # The MCP server (mcp/): lets Claude work with PRISM through its API.

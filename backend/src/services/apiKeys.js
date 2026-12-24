@@ -13,6 +13,8 @@
 const crypto = require('crypto');
 const bcrypt = require('bcryptjs');
 const { Op } = require('sequelize');
+const { addressAllowed } = require('./apiKeyScopes');
+const { ApiError } = require('../middleware/error');
 
 const KEY_RE = /^prism_[0-9a-f]{64}$/;
 // lastUsed is written at most this often per key, not on every request.
@@ -60,9 +62,9 @@ async function findLegacy(plaintext, include) {
   return null;
 }
 
-// The active user a key belongs to, or null. `include` loads the user (and
-// whatever the caller needs on it) with the key.
-async function resolveApiKey(plaintext, { userInclude = [] } = {}) {
+// The key, with its active user, or null. `userInclude` is what the caller
+// needs on the user. Throws for a right key used from a wrong address.
+async function resolveApiKey(plaintext, { ip, userInclude = [] } = {}) {
   if (typeof plaintext !== 'string' || !KEY_RE.test(plaintext)) return null;
   const { ApiKey, User } = models();
   const include = [{ model: User, as: 'user', include: userInclude }];
@@ -75,8 +77,11 @@ async function resolveApiKey(plaintext, { userInclude = [] } = {}) {
     if (apiKey) upgrade = { lookupHash, keyHash: null };
   }
   if (!apiKey || !apiKey.user || !apiKey.user.isActive) return null;
+  if (!addressAllowed(apiKey.allowedIps, ip)) {
+    throw new ApiError(403, `This API key doesn't work from ${ip}`, 'API_KEY_ADDRESS');
+  }
   await touch(apiKey, upgrade);
-  return apiKey.user;
+  return apiKey;
 }
 
 module.exports = {

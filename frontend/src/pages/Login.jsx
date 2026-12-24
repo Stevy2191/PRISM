@@ -7,11 +7,13 @@ import api, { errMessage } from '../api/api';
 import Notice from '../components/ui/Notice';
 import CodeForm from '../components/signin/CodeForm';
 import AuthenticatorSetup from '../components/signin/AuthenticatorSetup';
+import PasskeyButton from '../components/signin/PasskeyButton';
+import NewPasskey from '../components/signin/NewPasskey';
+import { askForPasskey, createPasskey, passkeysWorkHere } from '../components/signin/passkeys';
 import RecoveryCodes from '../components/signin/RecoveryCodes';
-import ServiceConsolePanel from '../components/ServiceConsolePanel';
+import SignInBoard from '../components/splitflap/SignInBoard';
 
-const DEFAULT_BULLETS = ['Ticket & project tracking', 'Time logging & reports', 'AD & local auth', 'API access'];
-const TITLES = { code: 'Second step', setup: 'Set up your second step', recovery: 'Save your recovery codes' };
+const TITLES = { code: 'Second step', setup: 'Set up your second step', passkey: 'Create a passkey', recovery: 'Save your recovery codes' };
 const startAuthenticator = () => api.post('/auth/login/authenticator').then((r) => r.data);
 
 export default function Login() {
@@ -24,7 +26,9 @@ export default function Login() {
   const [capsLock, setCapsLock] = useState(false);
   const [error, setError] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  const [step, setStep] = useState('password'); // password | code | setup | recovery
+  const [step, setStep] = useState('password'); // password | code | setup | passkey | recovery
+  const [methods, setMethods] = useState(undefined); // what the account does its second step with
+  const [passkeys, setPasskeys] = useState(false); // whether they work at this address
   const [signedIn, setSignedIn] = useState(null); // held back until the recovery codes are saved
   const [ssoProviders, setSsoProviders] = useState([]);
 
@@ -34,6 +38,9 @@ export default function Login() {
     let cancelled = false;
     api.get('/sso/providers')
       .then(({ data }) => { if (!cancelled) setSsoProviders(data.providers || []); })
+      .catch(() => {});
+    api.get('/auth/login/options')
+      .then(({ data }) => { if (!cancelled) setPasskeys(passkeysWorkHere(data.passkeyOrigin)); })
       .catch(() => {});
     return () => { cancelled = true; };
   }, []);
@@ -55,7 +62,9 @@ export default function Login() {
     setError('');
     setSubmitting(true);
     try {
-      setStep(await login(username, password));
+      const next = await login(username, password);
+      setMethods(next.methods);
+      setStep(next.secondStep);
       setPassword('');
     } catch (err) {
       setError(errMessage(err, 'Login failed'));
@@ -80,8 +89,23 @@ export default function Login() {
     const res = await orStartOver(api.post('/auth/login/second-step', body));
     if (res) await finishLogin(res.data);
   };
-  const confirmSetup = async (body) => {
-    const res = await orStartOver(api.post('/auth/login/authenticator/confirm', body));
+  const signInWithPasskey = async () => {
+    const response = await askForPasskey('/auth/login/passkey/options');
+    await finishLogin((await api.post('/auth/login/passkey', { response })).data);
+  };
+  const passkeyAsSecondStep = async () => {
+    const secondStep = true;
+    const response = await orStartOver(askForPasskey('/auth/login/passkey/options', { secondStep }));
+    const res = response && await orStartOver(api.post('/auth/login/passkey', { response, secondStep }));
+    if (res) await finishLogin(res.data);
+  };
+  const setUpPasskey = async (name) => {
+    const response = await orStartOver(createPasskey('/auth/login/new-passkey/options'));
+    if (response) await finishSetup(api.post('/auth/login/new-passkey', { response, name }));
+  };
+  const confirmSetup = (body) => finishSetup(api.post('/auth/login/authenticator/confirm', body));
+  const finishSetup = async (request) => {
+    const res = await orStartOver(request);
     if (!res) return;
     if (!res.data.recoveryCodes) { await finishLogin(res.data); return; }
     setSignedIn(res.data);
@@ -94,27 +118,30 @@ export default function Login() {
 
   const wordmark = settings.appName || settings.branding?.appName || 'PRISM';
   const tagline = settings.branding?.tagline || 'Project & Request Integrated Service Manager';
-  const bullets = settings.branding?.loginBullets?.length ? settings.branding.loginBullets : DEFAULT_BULLETS;
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row" style={{ backgroundColor: 'var(--color-bg)' }}>
-      {/* The service console (brand, bullet points, tagline). */}
-      <ServiceConsolePanel wordmark={wordmark} logoUrl={settings.logoUrl} tagline={tagline} bullets={bullets} />
+    <div className="relative min-h-screen overflow-hidden" style={{ backgroundColor: 'var(--color-bg)' }}>
+      <SignInBoard name={wordmark} tagline={tagline} />
 
-      {/* Sign-in form */}
-      <main className="flex flex-1 items-start justify-center px-5 py-8 md:items-center md:px-12">
-        <div className="w-full max-w-[380px]">
-          <h1 className="mb-6 text-[28px] font-semibold tracking-tight text-navy-900">{TITLES[step] || `Sign in to ${wordmark}`}</h1>
+      <main className="flap-page relative flex min-h-screen flex-col items-center justify-center px-5 pt-8">
+        <h1 className="sr-only">{`Sign in to ${wordmark}`}</h1>
+        <div className="card w-full max-w-[400px] rounded-[14px] p-6">
+          {settings.logoUrl && <img src={settings.logoUrl} alt="" className="mb-5 h-10 max-w-full object-contain" />}
+          {TITLES[step] && <h2 className="mb-5 text-xl font-semibold tracking-tight text-navy-900">{TITLES[step]}</h2>}
 
-          {step === 'code' && <CodeForm onSubmit={submitCode} />}
+          {step === 'code' && <CodeForm onSubmit={submitCode} methods={methods} onPasskey={passkeys ? passkeyAsSecondStep : null} />}
           {step === 'setup' && (
             <>
               <p className="mb-4 text-sm text-navy-500">{wordmark} asks for this after your password.</p>
               <AuthenticatorSetup start={startAuthenticator} confirm={confirmSetup} />
+              {passkeys && (
+                <button type="button" onClick={() => setStep('passkey')} className="mt-1 min-h-[44px] w-full text-center text-sm text-[var(--color-accent)] hover:underline">Create a passkey instead</button>
+              )}
             </>
           )}
+          {step === 'passkey' && <NewPasskey onCreate={setUpPasskey} />}
           {step === 'recovery' && <RecoveryCodes codes={signedIn.recoveryCodes} onDone={() => finishLogin(signedIn)} />}
-          {(step === 'code' || step === 'setup') && (
+          {['code', 'setup', 'passkey'].includes(step) && (
             <button type="button" onClick={startOver} className="min-h-[44px] w-full text-center text-sm text-navy-400 hover:text-navy-700">Start over</button>
           )}
 
@@ -169,7 +196,7 @@ export default function Login() {
               {submitting ? 'Signing in…' : 'Sign in'}
             </button>
 
-            {ssoProviders.length > 0 && (
+            {(passkeys || ssoProviders.length > 0) && (
               <>
                 <div className="flex items-center gap-3 pt-1 text-xs text-navy-400">
                   <span className="h-px flex-1" style={{ backgroundColor: 'var(--color-border)' }} />
@@ -177,6 +204,7 @@ export default function Login() {
                   <span className="h-px flex-1" style={{ backgroundColor: 'var(--color-border)' }} />
                 </div>
                 <div className="flex flex-col gap-2">
+                  {passkeys && <PasskeyButton onClick={signInWithPasskey}>Sign in with a passkey</PasskeyButton>}
                   {ssoProviders.map((p) => (
                     // A full page navigation, not fetch: the browser has to
                     // follow the redirect to the identity provider itself.
