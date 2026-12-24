@@ -14,6 +14,10 @@ name: Agent packages
 
 on:
   workflow_call:
+    outputs:
+      packaged:
+        description: "'true' once the packages and their manifest are uploaded"
+        value: ${{ jobs.manifest.outputs.packaged }}
   workflow_dispatch:
   pull_request:
     paths: ['agent/**', '.github/workflows/agent.yml']
@@ -641,8 +645,25 @@ jobs:
   manifest:
     name: Agent packages and manifest
     needs: [windows, macos, linux, linux-test, linux-systemd]
+    # GitHub cancels the Mac job when it has no Mac to run it on. A dev build
+    # then goes out without the Mac package; a failed Mac test still stops it,
+    # and main and releases always need the Mac.
+    if: >-
+      !cancelled()
+      && needs.windows.result == 'success'
+      && needs.linux.result == 'success'
+      && needs.linux-test.result == 'success'
+      && needs.linux-systemd.result == 'success'
+      && (needs.macos.result == 'success'
+      || (needs.macos.result == 'cancelled' && github.ref == 'refs/heads/dev'))
     runs-on: ubuntu-latest
+    outputs:
+      packaged: ${{ steps.packaged.outputs.packaged }}
     steps:
+      - name: No Mac this time
+        if: needs.macos.result != 'success'
+        run: echo "::warning::GitHub had no Mac for this build, so it has no Mac agent package."
+
       - name: Download the packages
         uses: actions/download-artifact@v4
         with:
@@ -651,6 +672,9 @@ jobs:
           path: agent-dist
 
       - name: Manifest
+        env:
+          # 2 MSIs, the Mac .pkg (listed for both chips), 6 Linux packages.
+          EXPECTED: ${{ needs.macos.result == 'success' && 10 || 8 }}
         run: |
           cd agent-dist
           python3 - <<'PY'
@@ -668,8 +692,7 @@ jobs:
           json.dump(entries, open("manifest.json", "w"))
           print(json.dumps(entries, indent=1))
           PY
-          # 2 MSIs, the Mac .pkg (listed for both chips), 6 Linux packages.
-          test "$(python3 -c 'import json;print(len(json.load(open("manifest.json"))))')" = 10
+          test "$(python3 -c 'import json;print(len(json.load(open("manifest.json"))))')" = "$EXPECTED"
 
       - name: Upload packages
         uses: actions/upload-artifact@v4
@@ -677,3 +700,7 @@ jobs:
           name: agent-dist
           path: agent-dist/
           retention-days: 7
+
+      - name: Packaged
+        id: packaged
+        run: echo "packaged=true" >> "$GITHUB_OUTPUT"
