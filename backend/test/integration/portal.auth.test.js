@@ -12,6 +12,9 @@ const {
   freezeClock, advanceClock, unfreezeClock, slugAgent, openPortal, internalCompany,
 } = require('./fixtures');
 const { sendMail } = require('../../src/services/emailSender');
+const { issuePortalToken } = require('../../src/services/portal/tokens');
+const { resetRateLimits } = require('../../src/middleware/rateLimit');
+const { MAX_FAILED_LOGINS } = require('../../src/services/loginLockout');
 
 // Sub-project 7a, task 2: contact sessions, invite links, sign-in, reset.
 
@@ -289,4 +292,53 @@ it('config is public: the company, and whether Microsoft sign-in is offered', as
     enabled: true, company: { name: own.name, slug }, microsoft: false, branding: { appName: expect.any(String), tagline: expect.any(String), logoUrl: body.branding.logoUrl },
   });
   expect([null, '/api/v1/settings/logo']).toContain(body.branding.logoUrl);
+});
+
+describe('too many wrong passwords', () => {
+  const tryLogin = (password, email = w.contact.email) => {
+    resetRateLimits(); // as if every try came from another address
+    return portal().post(`${API}/portal/auth/login`).send({ email, password });
+  };
+  const guess = (times) => Promise.all(Array.from({ length: times }, () => tryLogin('Wrong-Guess-2026')));
+
+  it('lock the account, answer like a wrong password, and are audited once', async () => {
+    await signedIn();
+    await guess(MAX_FAILED_LOGINS);
+    const locked = await tryLogin(PASSWORD);
+    const unknown = await tryLogin(PASSWORD, 'nobody@acme.example');
+    expect([locked.status, locked.body]).toEqual([401, unknown.body]);
+    expect(await models.AuditLog.count({ where: { action: 'portal.lockout', entityId: w.contact.id } })).toBe(1);
+    const shown = expectOk(await w.admin.agent.get(`${API}/contacts/${w.contact.id}`));
+    expect(JSON.stringify(shown)).not.toMatch(/failedLogins|lockedUntil/);
+
+    // Open again after the wait, with a fresh count.
+    await models.Contact.update({ lockedUntil: new Date(Date.now() - 1000) }, { where: { id: w.contact.id } });
+    await guess(1);
+    expect((await tryLogin(PASSWORD)).status).toBe(200);
+  });
+
+  it('start over after a right one', async () => {
+    await signedIn();
+    await guess(MAX_FAILED_LOGINS - 1);
+    expect((await tryLogin(PASSWORD)).status).toBe(200);
+    await guess(MAX_FAILED_LOGINS - 1);
+    expect((await tryLogin(PASSWORD)).status).toBe(200);
+  });
+
+  it('a reset link opens the account again', async () => {
+    await signedIn();
+    await guess(MAX_FAILED_LOGINS);
+    const { token } = await issuePortalToken(w.contact.id, 'reset');
+    resetRateLimits();
+    expectOk(await portal().post(`${API}/portal/auth/reset`).send({ token, password: 'Lantern-Quay-2026' }));
+    expect((await tryLogin('Lantern-Quay-2026')).status).toBe(200);
+  });
+});
+
+it('setting a password ends every other link, such as an older invite', async () => {
+  const inviteToken = await invite();
+  const { token } = await issuePortalToken(w.contact.id, 'reset');
+  expectOk(await portal().post(`${API}/portal/auth/reset`).send({ token, password: PASSWORD }));
+  const res = await portal().post(`${API}/portal/auth/invite/accept`).send({ token: inviteToken, password: 'Lantern-Quay-2026' });
+  expect([res.status, res.body.code]).toEqual([400, 'TOKEN_INVALID']);
 });
