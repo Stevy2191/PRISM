@@ -4,18 +4,19 @@
 // Which tickets (owner, 2026-11-13): every OPEN ticket of the contact this
 // computer's signed-in user matches, wherever it was raised (the agent,
 // email, the portal, staff). Closed tickets are for the portal, behind the
-// person's own sign-in. The owner chose this knowing a device key is only
-// as trustworthy as the computer: someone with administrator rights on an
-// enrolled computer could ask as another of the company's contacts. It
-// stays inside the computer's own company, to open tickets and what a
-// customer may read (never a private note).
+// person's own sign-in. Only for someone confirmed on this computer
+// (services/agent/trayConfirm): the computer's word for who is signed in is
+// not enough. It stays inside the computer's own company, to open tickets
+// and what a customer may read (never a private note).
 const { Op } = require('sequelize');
 const {
   Asset, Ticket, Comment, AgentNotice, User, Contact, TicketStatus,
 } = require('../../models');
 const { ApiError } = require('../../middleware/error');
 const { parseRecordId } = require('../permissionService');
-const { resolveContact } = require('./trayIdentity');
+const { resolveContact, confirmedContact, noteUnconfirmed } = require('./trayIdentity');
+const { getTemplate } = require('../email/templates');
+const { resolveSmtpConfig, isSmtpConfigured } = require('../emailSender');
 const { applyCustomerReply } = require('../tickets/customerReply');
 const { getSystemActorUserId } = require('../inboundEmailService');
 const { ticketNumberOf } = require('../tickets/numbers');
@@ -48,12 +49,12 @@ async function stateMap() {
 async function context(device, source) {
   const asset = await Asset.findByPk(device.assetId, { attributes: ['id', 'name', 'companyId', 'assignedToContactId'] });
   if (!asset) throw new ApiError(404, 'This device has no Asset', 'NOT_FOUND');
-  const contact = await resolveContact(device, asset, account(source));
+  const contact = await confirmedContact(device, asset, account(source));
   return { asset, contact };
 }
 
 // The contact's open tickets in this computer's company (not closed, not
-// archived), or nothing for someone who matches no contact.
+// archived), or nothing for someone who isn't confirmed.
 async function openWhere(asset, contact, states) {
   if (!contact) return null;
   const open = [...states].filter(([, state]) => state !== 'done').map(([name]) => name);
@@ -84,10 +85,22 @@ const snippet = (body) => {
   return s.length > 140 ? `${s.slice(0, 139)}…` : s;
 };
 
-// GET /agent/v1/tray/home?account=&upn= → { notices, tickets, matched }
+// How someone who isn't confirmed can be: by an emailed code, or by the help
+// desk when PRISM can't send email. The same for everyone, on file or not.
+const howToConfirm = async () => (
+  isSmtpConfigured(await resolveSmtpConfig()) && (await getTemplate('contact_computer_code')).enabled ? 'code' : 'helpdesk'
+);
+
+// GET /agent/v1/tray/home?account=&upn= → { notices, tickets, matched,
+// confirm }. `confirm` is null once the person is confirmed.
 async function home(device, query) {
   const { asset, contact } = await context(device, query);
   const [notices, states] = await Promise.all([activeNotices(asset.companyId), stateMap()]);
+  if (!contact) {
+    const who = account(query);
+    const probably = await resolveContact(device, asset, who);
+    if (probably) await noteUnconfirmed(device, who.account, probably.id).catch(() => {});
+  }
   const where = await openWhere(asset, contact, states);
   const rows = where ? await Ticket.findAll({
     where,
@@ -106,6 +119,7 @@ async function home(device, query) {
   replies.forEach((c) => { if (!last.has(c.ticketId)) last.set(c.ticketId, c); });
   return {
     matched: !!contact,
+    confirm: contact ? null : await howToConfirm(),
     notices,
     tickets: rows.map((t) => {
       const c = last.get(t.id);

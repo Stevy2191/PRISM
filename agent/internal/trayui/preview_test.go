@@ -16,6 +16,9 @@ func TestWritePreview(t *testing.T) {
 		`"tickets":[{"id":12,"number":"RFC-T0012","title":"Printer on 2nd floor offline","state":"needs_answer","updatedAt":"2026-11-22T10:00:00Z","lastReply":{"id":5,"from":"Tina","snippet":"Can you check the cable?","at":"2026-11-22T10:00:00Z"}},` +
 		`{"id":9,"number":"RFC-T0009","title":"New starter laptop for Sam","state":"open","updatedAt":"2026-11-20T15:00:00Z","lastReply":null},` +
 		`{"id":7,"number":"RFC-T0007","title":"VPN drops every hour","state":"on_hold","updatedAt":"2026-11-18T09:00:00Z","lastReply":null}]}`
+	if h := os.Getenv("PRISM_FORM_HOME"); h != "" {
+		home = h
+	}
 	html, err := Render(Page{
 		HelpdeskName: "Northwind IT", HelpdeskEmail: "help@northwind.example", PortalURL: "https://desk.northwind.example/portal/riverside",
 		Name: "Maria Chen", Company: "Riverside Family Clinic · Front desk", Computer: "RFC-FRONT-01",

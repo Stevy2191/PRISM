@@ -37,11 +37,13 @@ const mb = (bytes) => `${Math.max(1, Math.round(bytes / 1024 ** 2))} MB`;
 
 // Expiry choices for a new install key (8d): a link sent around for one-offs
 // is best short-lived; a key behind Group Policy or PDQ can be Never.
-const EXPIRY = [['', 'Never'], ['14', 'In 14 days'], ['30', 'In 30 days'], ['date', 'On a date…']];
+const EXPIRY = [['14', 'In 14 days'], ['30', 'In 30 days'], ['date', 'On a date…'], ['', 'Never']];
+const USES = [['link', 'One-off installs with a link', '14'], ['push', 'PDQ or Group Policy', '']];
 
 function NewKey({ company, onCreated, onCancel }) {
   const [name, setName] = useState('');
-  const [expiry, setExpiry] = useState('');
+  const [use, setUse] = useState('link');
+  const [expiry, setExpiry] = useState('14');
   const [date, setDate] = useState('');
   const [limit, setLimit] = useState('');
   const [busy, setBusy] = useState(false);
@@ -66,6 +68,15 @@ function NewKey({ company, onCreated, onCancel }) {
         <label className="label" htmlFor="agent-key-name">Name</label>
         <input id="agent-key-name" className="input h-9 text-sm" maxLength={100} required placeholder="Office rollout, or One-off installs" value={name} onChange={(e) => setName(e.target.value)} />
       </div>
+      <fieldset className="space-y-1.5">
+        <legend className="label">Use it for</legend>
+        {USES.map(([v, label, days]) => (
+          <label key={v} className="flex items-center gap-2 text-sm text-navy-900">
+            <input type="radio" name="agent-key-use" value={v} checked={use === v} onChange={() => { setUse(v); setExpiry(days); }} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
       <div className="grid gap-3 sm:grid-cols-2">
         <div>
           <label className="label" htmlFor="agent-key-expiry">Expires</label>

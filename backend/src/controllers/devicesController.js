@@ -5,7 +5,7 @@
 const path = require('path');
 const { Op } = require('sequelize');
 const {
-  Asset, AssetSoftware, AgentEnrollmentKey, Contact, Device,
+  Asset, AssetSoftware, AgentEnrollmentKey, AgentUserLink, Contact, Device,
 } = require('../models');
 const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
@@ -17,6 +17,8 @@ const {
   latestPackage, compareVersions, formatOf, FORMATS, validFormat,
 } = require('../services/agent/updates');
 const { logAssetActivity } = require('../services/assetActivity');
+const { listPeople } = require('../services/agent/trayConfirm');
+const { confirmLink, contactInCompany, accountKey } = require('../services/agent/trayIdentity');
 
 // Online: checked in within 10 minutes (two missed heartbeats). Stale: not
 // seen for 14 days (owner decision 4; nothing is retired automatically).
@@ -155,6 +157,7 @@ const getForAsset = asyncHandler(async (req, res) => {
       adapters: Array.isArray(inv.adapters) ? inv.adapters : [],
       signedInUser: inv.signedInUser ? { account: inv.signedInUser.account || null } : null,
       signedInContact,
+      people: await listPeople(d, asset),
     },
   });
 });
@@ -195,6 +198,39 @@ const revoke = asyncHandler(async (req, res) => {
     await logAssetActivity(d.assetId, req.user.id, 'agent_revoked', { hostname: d.hostname });
   }
   res.json({ device: deviceSummary(d) });
+});
+
+// Someone on a computer's list of people: { device, asset, link }.
+async function loadPerson(req) {
+  const d = await Device.findByPk(parseRecordId(req.params.id) || 0);
+  if (!d) throw new ApiError(404, 'Device not found', 'NOT_FOUND');
+  if (!(await canAccessCompany(req.user, d.companyId))) throw new ApiError(403, 'You do not have access to this device', 'FORBIDDEN');
+  const asset = await Asset.findByPk(d.assetId, { attributes: ['id', 'companyId'] });
+  const link = asset && await AgentUserLink.findOne({ where: { deviceId: d.id, account: accountKey((req.body || {}).account) } });
+  if (!link) throw new ApiError(404, "That person isn't on this computer's list", 'NOT_FOUND');
+  return { device: d, asset, link };
+}
+
+// POST /devices/:id/people/confirm { account, contactId } → { people }. The
+// contact is the one staff saw: if it has changed since, nothing happens.
+const confirmPerson = asyncHandler(async (req, res) => {
+  const { device, asset, link } = await loadPerson(req);
+  if (link.contactId !== Number((req.body || {}).contactId)) throw new ApiError(409, 'This person changed. Reload the page and check who it is.', 'CONFLICT');
+  const contact = await contactInCompany(link.contactId, asset.companyId);
+  if (!contact || contact.status !== 'active') throw new ApiError(400, 'This contact is not active', 'VALIDATION_ERROR');
+  await confirmLink(device.id, link.account, contact.id, 'staff', req.user.id);
+  await writeAudit(req, 'agent.person_confirmed', 'Device', device.id, { account: link.account, contactId: contact.id, assetId: asset.id });
+  await logAssetActivity(asset.id, req.user.id, 'agent_person_confirmed', { account: link.account, via: 'staff' });
+  res.json({ people: await listPeople(device, asset) });
+});
+
+// POST /devices/:id/people/remove { account } → { people }
+const removePerson = asyncHandler(async (req, res) => {
+  const { device, asset, link } = await loadPerson(req);
+  await link.destroy();
+  await writeAudit(req, 'agent.person_removed', 'Device', device.id, { account: link.account, contactId: link.contactId, assetId: asset.id });
+  await logAssetActivity(asset.id, req.user.id, 'agent_person_removed', { account: link.account });
+  res.json({ people: await listPeople(device, asset) });
 });
 
 // POST /devices/:id/scan — Scan now: the computer sends a fresh inventory
@@ -262,5 +298,5 @@ const downloadPackage = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  listForCompany, getForAsset, listSoftware, revoke, requestScan, listPackages, downloadPackage, deviceStatus, statusWhere, deviceSummary, ONLINE_MS, STALE_MS,
+  listForCompany, getForAsset, listSoftware, revoke, confirmPerson, removePerson, requestScan, listPackages, downloadPackage, deviceStatus, statusWhere, deviceSummary, ONLINE_MS, STALE_MS,
 };

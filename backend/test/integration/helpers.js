@@ -171,7 +171,7 @@ async function resetData() {
     'Sites', 'CompanyDomains', 'UserCompanyAccess', 'RoleCompanyAccess',
     'OAuthConnections', 'OAuthRequests', 'OAuthClients',
     'SsoAuthRequests', 'SsoGroupMappings', 'SsoIdentities', 'SsoProviders',
-    'AgentNotices', 'AgentUserLinks', 'UserRoles', 'UserPermissionOverrides', 'UserPreferences', 'ApiKeys', 'Sessions', 'Users', 'Departments',
+    'AgentNotices', 'AgentUserLinks', 'AgentConfirmCodes', 'UserRoles', 'UserPermissionOverrides', 'UserPreferences', 'ApiKeys', 'Sessions', 'Users', 'Departments',
   ];
   // Foreign key checks are off per statement, not with SET on "the"
   // connection: the pool hands each query whichever connection is free, so

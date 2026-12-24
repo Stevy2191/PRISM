@@ -22,6 +22,29 @@ does it. People who aren't administrators can't change their own department.
 Someone who can't hand out the System Technician role has to pick a department
 with a default role when they create an account. Nothing to do.
 
+**The Help desk app shows tickets to confirmed people only.** Each
+person is confirmed once per computer:
+- **By email code:** the app asks for their work email and sends a 6-digit
+  code that works for 10 minutes. PRISM needs working outgoing email.
+- **By your team:** open the Asset › **Device** › **People on this computer**
+  and choose **Confirm**. **Remove** takes it back. Needs *Manage devices*.
+
+Anyone can still send a ticket without this; its private snapshot note says
+whether the sender was confirmed. People matched before this upgrade are asked
+to confirm once. A computer that is enrolled again starts over.
+
+**Install keys** ask what they are for. *One-off installs with a link* expire
+in 14 days; *PDQ or Group Policy* never expire, so computers that join the
+domain later can still use the key. Existing keys keep their expiry. An API
+call that creates a key without `expiresAt` now gets 14 days; send `null` for
+never.
+
+To update: upgrade PRISM, then let the agents update themselves (or push the
+new MSI). Older agents still send tickets, but can't ask for a code.
+
+**Database:** migration 123 (who is confirmed on each computer, and the
+codes, stored only as keyed hashes).
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

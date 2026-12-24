@@ -226,6 +226,22 @@ const agentTrayReplyLimiter = rateLimit({
   message: { error: true, message: 'Too many replies from this computer; try again later', code: 'RATE_LIMITED' },
 });
 
+// The Help desk app's confirmation codes, per device: 5 sent and 30 tried an
+// hour (each code also has its own limit of tries).
+const agentConfirmSendStore = new MemoryStore();
+const agentConfirmCheckStore = new MemoryStore();
+const agentConfirmLimiter = (store, max) => rateLimit({
+  store,
+  windowMs: 60 * 60 * 1000,
+  max,
+  standardHeaders: true,
+  legacyHeaders: false,
+  keyGenerator: (req) => `device:${req.device.id}`,
+  message: { error: true, message: 'Too many tries from this computer. Try again in an hour, or ask the help desk to confirm you.', code: 'RATE_LIMITED' },
+});
+const agentConfirmSendLimiter = agentConfirmLimiter(agentConfirmSendStore, 5);
+const agentConfirmCheckLimiter = agentConfirmLimiter(agentConfirmCheckStore, 30);
+
 // POST /agent/v1/tray/tickets, per device: people raise a few tickets; 10 an
 // hour stops a stuck or scripted tray from flooding the queue.
 const agentTrayTicketStore = new MemoryStore();
@@ -320,12 +336,12 @@ const oauthLimiter = rateLimit({
 
 function resetRateLimits() {
   [loginStore, surveyStore, payStore, contactsImportStore, apiKeyCreateStore, passwordChangeStore, globalStore, ssoStore,
-    portalLoginStore, portalForgotStore, portalGlobalStore, agentEnrollStore, agentHeartbeatStore, agentInventoryStore, agentTrayTicketStore, agentReadStore, agentDownloadStore, secretRevealStore, installStore, agentTrayFileStore, agentTrayFileIpStore, agentTrayReplyStore, oauthStore]
+    portalLoginStore, portalForgotStore, portalGlobalStore, agentEnrollStore, agentHeartbeatStore, agentInventoryStore, agentTrayTicketStore, agentReadStore, agentDownloadStore, secretRevealStore, installStore, agentTrayFileStore, agentTrayFileIpStore, agentTrayReplyStore, agentConfirmSendStore, agentConfirmCheckStore, oauthStore]
     .forEach((store) => store.resetAll && store.resetAll());
 }
 
 module.exports = {
   loginLimiter, surveySubmitLimiter, payLimiter, contactsImportLimiter, globalLimiter,
   apiKeyCreateLimiter, passwordChangeLimiter, ssoLimiter, resetRateLimits,
-  portalLoginLimiter, portalForgotLimiter, portalGlobalLimiter, agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, secretRevealLimiter, installLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter, oauthLimiter,
+  portalLoginLimiter, portalForgotLimiter, portalGlobalLimiter, agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, secretRevealLimiter, installLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter, agentConfirmSendLimiter, agentConfirmCheckLimiter, oauthLimiter,
 };

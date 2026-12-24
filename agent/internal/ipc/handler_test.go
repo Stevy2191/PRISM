@@ -344,3 +344,38 @@ func TestHomeTicketAndReplyOfflineAndInvalid(t *testing.T) {
 		t.Fatalf("404 reply %+v", a)
 	}
 }
+
+func TestConfirmSendsTheTokensAccount(t *testing.T) {
+	p := &fakePrism{fn: func(string) (any, error) { return map[string]any{"sent": true}, nil }}
+	s := &Server{PRISM: p}
+	a := s.Handle(context.Background(), maria, []byte(`{"op":"confirm","email":" maria.chen@riversideclinic.org ","account":"RIVERSIDE\\boss"}`)).(ConfirmAnswer)
+	if !a.OK || p.calls[0].path != "/api/v1/agent/v1/tray/confirm" || p.calls[0].body["account"] != `RIVERSIDE\mchen` || p.calls[0].body["email"] != "maria.chen@riversideclinic.org" {
+		t.Fatalf("answer %+v, sent %+v", a, p.calls[0])
+	}
+	a = s.Handle(context.Background(), maria, []byte(`{"op":"confirm_check","code":"123456"}`)).(ConfirmAnswer)
+	if !a.OK || p.calls[1].path != "/api/v1/agent/v1/tray/confirm/check" || p.calls[1].body["code"] != "123456" {
+		t.Fatalf("answer %+v, sent %+v", a, p.calls[1])
+	}
+	for _, tc := range []struct {
+		err       error
+		want, msg string
+	}{
+		{errors.New("dial tcp: no route to host"), "offline", ""},
+		{&client.Error{Status: http.StatusBadRequest, Message: "That code isn't right"}, "invalid", "That code isn't right"},
+		{&client.Error{Status: http.StatusTooManyRequests, Message: "Too many tries"}, "invalid", "Too many tries"},
+	} {
+		s := &Server{PRISM: &fakePrism{fn: func(string) (any, error) { return nil, tc.err }}}
+		a := s.Handle(context.Background(), maria, []byte(`{"op":"confirm_check","code":"000000"}`)).(ConfirmAnswer)
+		if a.OK || a.Error != tc.want || a.Message != tc.msg {
+			t.Errorf("%v → %+v", tc.err, a)
+		}
+	}
+}
+
+func TestHomeStartsTheEmailWithTheSignInName(t *testing.T) {
+	s := &Server{PRISM: &fakePrism{fn: func(string) (any, error) { return map[string]any{"matched": false, "confirm": "code"}, nil }}}
+	a := s.Handle(context.Background(), maria, []byte(`{"op":"home"}`)).(HomeAnswer)
+	if a.Confirm != "code" || a.Email != maria.UPN {
+		t.Fatalf("%+v", a)
+	}
+}

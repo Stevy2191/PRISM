@@ -7,6 +7,7 @@ const express = require('express');
 const { asyncHandler } = require('../middleware/error');
 const {
   agentEnrollLimiter, agentHeartbeatLimiter, agentInventoryLimiter, agentTrayTicketLimiter, agentReadLimiter, agentDownloadLimiter, agentTrayFileLimiter, agentTrayFileIpLimiter, agentTrayReplyLimiter,
+  agentConfirmSendLimiter, agentConfirmCheckLimiter,
 } = require('../middleware/rateLimit');
 const { verifyFileSignature, enforceMaxAttachmentSize, scanUpload } = require('../middleware/upload');
 const { receiveTrayFile, saveTrayAttachment, MAX_BYTES } = require('../services/agent/trayAttachments');
@@ -16,6 +17,7 @@ const { ApiError } = require('../middleware/error');
 const { enroll, INTERVALS } = require('../services/agent/enrollment');
 const { whoami, raiseTrayTicket } = require('../services/agent/trayTickets');
 const trayHome = require('../services/agent/trayHome');
+const { startCode, checkCode } = require('../services/agent/trayConfirm');
 const {
   updateKey, updateFor, latestPackage, formatOf, validFormat,
 } = require('../services/agent/updates');
@@ -91,6 +93,15 @@ router.get('/v1/tray/tickets/:id', agentAuthenticate, agentReadLimiter, asyncHan
 // POST /agent/v1/tray/tickets/:id/reply { account, upn?, body } → { id }
 router.post('/v1/tray/tickets/:id/reply', agentAuthenticate, agentTrayReplyLimiter, asyncHandler(async (req, res) => {
   res.status(201).json(await trayHome.reply(req.device, req.body, req.params.id));
+}));
+
+// POST /agent/v1/tray/confirm { account, email } → { sent: true }, whether or
+// not the address is on file. Then /confirm/check { account, code }.
+router.post('/v1/tray/confirm', agentAuthenticate, agentConfirmSendLimiter, asyncHandler(async (req, res) => {
+  res.status(202).json(startCode(req.device, req.body));
+}));
+router.post('/v1/tray/confirm/check', agentAuthenticate, agentConfirmCheckLimiter, asyncHandler(async (req, res) => {
+  res.json(await checkCode(req.device, req.body));
 }));
 
 // POST /agent/v1/tray/tickets { account, upn?, subject, description, snapshot }

@@ -32,6 +32,14 @@ const PORTAL = [
   { name: 'portal.home', description: 'The portal address' },
 ];
 
+const COMPUTER_CODE = [
+  { name: 'contact.firstName', description: "Contact's first name" },
+  { name: 'contact.name', description: "Contact's full name" },
+  { name: 'org.name', description: 'Your organization name' },
+  { name: 'computer.name', description: "The computer's name" },
+  { name: 'computer.code', description: 'The 6-digit code' },
+];
+
 const INVOICE = [
   { name: 'contact.firstName', description: "Contact's first name" },
   { name: 'contact.name', description: "Contact's full name" },
@@ -140,6 +148,17 @@ const CATALOG = Object.freeze({
       + '<p><a href="{{portal.home}}">{{portal.home}}</a></p>'
       + '<p style="color:#64748b">If you didn\'t ask for this, you can ignore this email.</p>',
     placeholders: PORTAL,
+    defaultEnabled: true,
+  },
+  // The Help desk app on a computer (services/agent/trayConfirm).
+  contact_computer_code: {
+    audience: 'contact',
+    name: 'Help desk app code',
+    subject: 'Your {{org.name}} help desk code',
+    bodyHtml: '<p>Hi {{contact.firstName}},</p><p>Your code for the Help desk app on {{computer.name}} is:</p>'
+      + '<p style="font-size:24px"><strong>{{computer.code}}</strong></p>'
+      + '<p style="color:#64748b">It works for 10 minutes. If you didn\'t ask for it, ignore this email and don\'t share the code with anyone.</p>',
+    placeholders: COMPUTER_CODE,
     defaultEnabled: true,
   },
   // Invoices (Phase 3): the invoice with its pay link; reminders.

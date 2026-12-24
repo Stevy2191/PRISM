@@ -4,6 +4,7 @@ import api, { errMessage } from '../../api/api';
 import Spinner from '../Spinner';
 import Notice from '../ui/Notice';
 import StatusChip from '../ui/StatusChip';
+import DevicePeople from './DevicePeople';
 import {
   ago, dateTime, gb, shortDate, PLATFORM,
 } from '../agent/agentFormat';
@@ -77,6 +78,8 @@ export default function AssetDevice({ assetId, asset }) {
           {' '}Last inventory <b>{ago(device.lastInventoryAt)}</b> · last check-in <b>{ago(device.lastSeenAt)}</b>.
         </p>
       </div>
+
+      <DevicePeople device={device} onChange={(people) => setDevice((d) => ({ ...d, people }))} />
 
       <div className="grid items-start gap-5 lg:grid-cols-2">
         <Card title="Hardware and OS">
