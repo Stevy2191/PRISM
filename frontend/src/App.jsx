@@ -58,6 +58,7 @@ const SettingsWorkHours = lazyPage(() => import('./pages/settings/WorkHours'));
 const Workload = lazyPage(() => import('./pages/workload/Workload'));
 const SettingsTeams = lazyPage(() => import('./pages/settings/Teams'));
 const SettingsPreferences = lazyPage(() => import('./pages/settings/Preferences'));
+const SignInSecurity = lazyPage(() => import('./pages/settings/SignInSecurity'));
 const SettingsAbout = lazyPage(() => import('./pages/settings/About'));
 const SettingsLayouts = lazyPage(() => import('./pages/settings/Layouts'));
 const SettingsAssetCategories = lazyPage(() => import('./pages/settings/AssetCategories'));
@@ -134,7 +135,7 @@ function ParamRedirect({ to }) {
 }
 
 const SETTINGS_COMPONENTS = {
-  preferences: SettingsPreferences, about: SettingsAbout, 'your-company': YourCompany, 'client-portal': ClientPortalSettings,
+  preferences: SettingsPreferences, 'sign-in-security': SignInSecurity, about: SettingsAbout, 'your-company': YourCompany, 'client-portal': ClientPortalSettings,
   users: AdminUsers, 'user-detail': UserDetail, teams: SettingsTeams,
   roles: AdminRoles, 'role-new': RoleEditor, 'role-edit': RoleEditor, 'api-keys': AdminApiKeys,
   statuses: SettingsStatuses, 'custom-fields': SettingsLayouts, blueprints: AdminBlueprints,

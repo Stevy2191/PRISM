@@ -41,8 +41,9 @@ async function authenticate(req, res, next) {
       return next();
     }
 
-    // 2. Session auth
-    if (req.session && req.session.userId) {
+    // 2. Session auth. A session from before the second step existed has no
+    // secondStep: that person signs in again.
+    if (req.session && req.session.userId && req.session.secondStep) {
       const user = await User.findByPk(req.session.userId, {
         attributes: { exclude: [] },
         include: primaryRoleInclude,

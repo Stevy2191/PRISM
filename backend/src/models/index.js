@@ -72,6 +72,8 @@ const AdSyncLog = require('./AdSyncLog')(sequelize);
 const AdGroupMapping = require('./AdGroupMapping')(sequelize);
 const SsoProvider = require('./SsoProvider')(sequelize);
 const SsoIdentity = require('./SsoIdentity')(sequelize);
+const UserSecondStep = require('./UserSecondStep')(sequelize);
+const UserRecoveryCode = require('./UserRecoveryCode')(sequelize);
 const SsoGroupMapping = require('./SsoGroupMapping')(sequelize);
 const SsoAuthRequest = require('./SsoAuthRequest')(sequelize);
 const SlaPolicy = require('./SlaPolicy')(sequelize);
@@ -169,6 +171,8 @@ const db = {
   AdGroupMapping,
   SsoProvider,
   SsoIdentity,
+  UserSecondStep,
+  UserRecoveryCode,
   SsoGroupMapping,
   SsoAuthRequest,
   WorkflowAction,

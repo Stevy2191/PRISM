@@ -4,7 +4,7 @@
 const request = require('supertest');
 const { createApp } = require('../../src/app');
 const {
-  getApp, createUser, resetData, closeDb, ROLE,
+  getApp, createUser, resetData, closeDb, ROLE, useTestAuthenticator,
 } = require('./helpers');
 
 const PASSWORD = 'IntegrationPass!2026';
@@ -66,9 +66,14 @@ describe('sign-in with COOKIE_SECURE=true', () => {
   // proxy's X-Forwarded-Proto passed on by PRISM's nginx.
   it('signs in behind an HTTPS proxy without TRUST_PROXY', async () => {
     const app = secureApp();
-    const res = await request(app).post('/api/v1/auth/login')
+    const code = await useTestAuthenticator('alice');
+    const password = await request(app).post('/api/v1/auth/login')
       .set('X-Forwarded-Proto', 'https')
       .send({ username: 'alice', password: PASSWORD });
+    const res = await request(app).post('/api/v1/auth/login/second-step')
+      .set('X-Forwarded-Proto', 'https')
+      .set('Cookie', password.headers['set-cookie'].find((c) => c.startsWith('prism.sid')).split(';')[0])
+      .send({ code });
     expect(res.status).toBe(200);
     const cookie = res.headers['set-cookie'].find((c) => c.startsWith('prism.sid'));
     expect(cookie).toMatch(/Secure/);

@@ -1,11 +1,28 @@
 const express = require('express');
 const ctrl = require('../controllers/authController');
 const { authenticate } = require('../middleware/auth');
-const { loginLimiter, passwordChangeLimiter } = require('../middleware/rateLimit');
+const { loginLimiter, secondStepLimiter, passwordChangeLimiter } = require('../middleware/rateLimit');
+
+const { ApiError } = require('../middleware/error');
 
 const router = express.Router();
 
+// A person signed in to PRISM in the browser, never an API key.
+const inBrowser = [authenticate, (req, res, next) => (
+  req.authMethod === 'session' ? next() : next(new ApiError(403, 'Sign in to PRISM in your browser', 'SESSION_REQUIRED'))
+)];
+
 router.post('/login', loginLimiter, ctrl.login);
+// The second step of signing in, after the password.
+router.post('/login/second-step', secondStepLimiter, ctrl.loginSecondStep);
+router.post('/login/authenticator', secondStepLimiter, ctrl.loginStartAuthenticator);
+router.post('/login/authenticator/confirm', secondStepLimiter, ctrl.loginConfirmAuthenticator);
+// Your own second step (Settings › You › Sign-in security).
+router.get('/second-step', inBrowser, ctrl.mySecondStep);
+router.post('/second-step/confirm', inBrowser, secondStepLimiter, ctrl.confirmSecondStep);
+router.post('/second-step/authenticator', inBrowser, ctrl.requireConfirmed, ctrl.startAuthenticator);
+router.post('/second-step/authenticator/confirm', inBrowser, secondStepLimiter, ctrl.requireConfirmed, ctrl.confirmAuthenticator);
+router.post('/second-step/recovery-codes', inBrowser, ctrl.requireConfirmed, ctrl.renewRecoveryCodes);
 router.post('/logout', ctrl.logout);
 router.get('/me', authenticate, ctrl.me);
 router.get('/me/permissions', authenticate, ctrl.myPermissions);

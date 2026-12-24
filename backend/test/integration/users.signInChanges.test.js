@@ -29,6 +29,7 @@ afterAll(closeDb);
 
 it('a manager changes the sign-in of their own department\'s staff', async () => {
   expectOk(await patch(mgr, staff, { password: PASSWORD, username: 'staff2', email: 'staff2@prism.example' }));
+  expectOk(await mgr.agent.delete(`${API}/users/${staff.user.id}/second-step`));
 });
 
 it('each part of the sign-in is refused for someone with more access, and nothing is saved', async () => {
@@ -37,6 +38,7 @@ it('each part of the sign-in is refused for someone with more access, and nothin
   refused(await patch(mgr, tech, { password: PASSWORD }), 'Resetting this password');
   refused(await patch(mgr, tech, { username: 'other' }), 'Changing this username');
   refused(await patch(mgr, tech, { email: 'mine@example.net' }), 'Changing this email address');
+  refused(await mgr.agent.delete(`${API}/users/${tech.user.id}/second-step`), 'Resetting this second step');
   const after = await User.findByPk(tech.user.id);
   expect([after.passwordHash, after.username, after.email]).toEqual([before.passwordHash, before.username, before.email]);
   // The rest of the profile, and the same values sent back, are fine.

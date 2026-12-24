@@ -9,6 +9,8 @@ const { createApp, createSessionStore } = require('../../src/app');
 const sequelize = require('../../src/config/database');
 const models = require('../../src/models');
 const { invalidateAllPermissions } = require('../../src/services/permissionService');
+const totp = require('../../src/services/secondStep/totp');
+const { encryptToken } = require('../../src/utils/tokenCrypto');
 const { resetRateLimits } = require('../../src/middleware/rateLimit');
 
 const {
@@ -85,10 +87,26 @@ async function createUser({
   return { user, password };
 }
 
+// Gives the account a known authenticator app and returns its current code,
+// usable even if one was used moments ago.
+const TEST_SECRET = 'JBSWY3DPEHPK3PXPJBSWY3DPEHPK3PXP';
+async function useTestAuthenticator(username) {
+  const user = await User.findOne({ where: { username }, attributes: ['id'] })
+    || await User.findOne({ where: { email: username }, attributes: ['id'] });
+  if (user) {
+    await models.UserSecondStep.upsert({
+      userId: user.id, totpSecret: encryptToken(TEST_SECRET), totpAddedAt: new Date(), totpLastStep: null, failedCodes: 0, lockedUntil: null,
+    });
+  }
+  return totp.codeAt(TEST_SECRET, totp.currentStep());
+}
+
 // Returns a supertest agent that has completed login and holds the cookie.
 async function login(username, password) {
   const agent = request.agent(getApp());
-  const res = await agent.post('/api/v1/auth/login').send({ username, password });
+  const code = await useTestAuthenticator(username);
+  let res = await agent.post('/api/v1/auth/login').send({ username, password });
+  if (res.status === 200) res = await agent.post('/api/v1/auth/login/second-step').send({ code });
   if (res.status !== 200) {
     throw new Error(`login failed for ${username}: ${res.status} ${JSON.stringify(res.body)}`);
   }
@@ -171,7 +189,7 @@ async function resetData() {
     'Sites', 'CompanyDomains', 'UserCompanyAccess', 'RoleCompanyAccess',
     'OAuthConnections', 'OAuthRequests', 'OAuthClients',
     'SsoAuthRequests', 'SsoGroupMappings', 'SsoIdentities', 'SsoProviders',
-    'AgentNotices', 'AgentUserLinks', 'AgentConfirmCodes', 'UserRoles', 'UserPermissionOverrides', 'UserPreferences', 'ApiKeys', 'Sessions', 'Users', 'Departments',
+    'AgentNotices', 'AgentUserLinks', 'AgentConfirmCodes', 'UserRoles', 'UserPermissionOverrides', 'UserPreferences', 'ApiKeys', 'Sessions', 'UserRecoveryCodes', 'UserSecondSteps', 'Users', 'Departments',
   ];
   // Foreign key checks are off per statement, not with SET on "the"
   // connection: the pool hands each query whichever connection is free, so
@@ -258,6 +276,8 @@ async function closeDb() {
 }
 
 module.exports = {
+  useTestAuthenticator,
+  TEST_SECRET,
   getApp, ensureSchema, createUser, createUserAndLogin, login, resetData, closeDb, roleIdByName,
   ROLE, models, sequelize,
   Department, Contact, Ticket, Comment, User, UserRole, Role,

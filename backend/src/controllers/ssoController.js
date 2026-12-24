@@ -6,6 +6,7 @@ const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const { secureCookieBlocked, SESSION_COOKIE_BLOCKED_MESSAGE } = require('../middleware/sessionCookie');
 const ssoService = require('../services/sso/ssoService');
+const { signIn } = require('../services/sessions');
 const oidc = require('../services/sso/oidc');
 const saml = require('../services/sso/saml');
 
@@ -73,14 +74,8 @@ const start = asyncHandler(async (req, res) => {
 
 // Shared tail of both callbacks: establish the session for a resolved user.
 async function establishSession(req, user, provider, method) {
-  await new Promise((resolve, reject) => {
-    if (!req.session || typeof req.session.regenerate !== 'function') return resolve();
-    // Regenerated for the same reason password login is: an attacker who
-    // planted a session id must not still hold one that is now authenticated.
-    return req.session.regenerate((err) => (err ? reject(err) : resolve()));
-  });
-  req.session.userId = user.id;
-  req.user = user;
+  // The provider handles the second step.
+  await signIn(req, user, 'provider');
   await user.update({ lastLogin: new Date() });
   await writeAudit(req, 'auth.login', 'User', user.id, { method, provider: provider.slug });
 }
