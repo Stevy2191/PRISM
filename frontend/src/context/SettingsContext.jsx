@@ -10,7 +10,6 @@ const FALLBACK = {
   branding: {
     appName: 'PRISM',
     tagline: 'Project & Request Integrated Service Manager',
-    loginBullets: ['Ticket & project tracking', 'Time logging & reports', 'AD & local auth', 'API access'],
   },
   logoUrl: null,
   faviconUrl: null,

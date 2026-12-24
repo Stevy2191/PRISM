@@ -190,20 +190,19 @@ it.each(PHONE_ROUTES.map((r) => [r.name, r]))('no horizontal page scroll at 375p
     };
     return [...document.querySelectorAll('body *')].filter((el) => {
       const r = el.getBoundingClientRect();
-      return r.width > 0 && r.height > 0 && r.right > vw + 1 && !inScroller(el);
+      return r.width > 0 && r.height > 0 && r.right > vw + 1 && !inScroller(el) && !el.closest('.flap-board');
     }).slice(0, 5).map((el) => `${el.tagName.toLowerCase()} "${(el.textContent || '').trim().slice(0, 40)}"`);
   });
   expect(poking).toEqual([]);
 });
 
-it('sign in shows Your company\'s tagline and bullets', async () => {
-  await setSettings(w.admin, { 'branding.tagline': 'Help, fast', 'branding.loginBullets': JSON.stringify(['Quick replies', 'Clear updates']) });
+it('the sign-in board shows Your company\'s app name and tagline', async () => {
+  await setSettings(w.admin, { 'branding.tagline': 'Help, fast' });
   const page = await phonePage(null);
   await page.setViewportSize({ width: 1440, height: 900 });
   await page.goto('/login');
-  await page.getByText('Help, fast').first().waitFor();
-  await page.getByText('Quick replies').first().waitFor();
-  await page.getByText('Clear updates').first().waitFor();
+  // One <text> per half tile: the upper halves read as the row.
+  await page.waitForFunction(() => [...document.querySelectorAll('svg.flap-wide [data-size]')].map((g) => g.children[0].textContent).join('').endsWith('HELP,FAST'));
   await page.getByLabel('Username or email').waitFor();
   expect(await page.getByText(/^Authenticate$/i).count()).toBe(0);
 });

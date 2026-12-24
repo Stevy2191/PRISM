@@ -14,13 +14,6 @@ const { validWorkHours, DEFAULT_WORK_HOURS, DEFAULT_TICKET_MINUTES } = require('
 
 const BRANDING_DIR = path.join(UPLOAD_ROOT, 'branding');
 
-const DEFAULT_LOGIN_BULLETS = JSON.stringify([
-  'Ticket & project tracking',
-  'Time logging & reports',
-  'AD & local auth',
-  'API access',
-]);
-
 // Every Notification.type value (see the model's ENUM) — all on by default.
 const ALL_NOTIFICATION_TYPES = ['assigned', 'comment', 'reply', 'overdue', 'due_soon', 'status_change', 'watcher_update', 'workflow', 'sla_warning', 'sla_breached', 'new_in_queue', 'recurring_paused', 'task_added', 'task_unblocked', 'budget_warning', 'budget_reached', 'stock_low', 'timesheet_due', 'timesheet_submitted', 'timesheet_rejected'];
 const DEFAULT_NOTIFICATION_TYPES = JSON.stringify(ALL_NOTIFICATION_TYPES);
@@ -34,7 +27,6 @@ const DEFAULTS = {
 
   'branding.appName': 'PRISM',
   'branding.tagline': 'Project & Request Integrated Service Manager',
-  'branding.loginBullets': DEFAULT_LOGIN_BULLETS,
 
   // OAuth app credentials the admin registers with Google/Microsoft for this
   // PRISM instance (Settings -> Integrations -> Calendar Integration) — the
@@ -103,7 +95,7 @@ const DEFAULTS = {
 };
 
 // Settings that store JSON-encoded values rather than plain strings.
-const JSON_KEYS = ['branding.loginBullets', 'notifications.enabledTypes', 'notifications.emailDefaults', 'workload.defaultWorkHours'];
+const JSON_KEYS = ['notifications.enabledTypes', 'notifications.emailDefaults', 'workload.defaultWorkHours'];
 
 // Never sent back to the client once saved — GET/PUT/PATCH responses redact
 // these to '' (with a companion `<key>Set` boolean so the UI can still show
@@ -173,7 +165,6 @@ function publicShape(values) {
     branding: {
       appName: values['branding.appName'],
       tagline: values['branding.tagline'],
-      loginBullets: parseJsonValue(values['branding.loginBullets'], JSON.parse(DEFAULT_LOGIN_BULLETS)),
     },
     logoUrl: hasLogo ? '/api/v1/settings/logo' : null,
     faviconUrl: hasFavicon ? '/api/v1/settings/favicon' : null,
@@ -266,7 +257,7 @@ const get = asyncHandler(async (req, res) => {
 });
 
 // Shared upsert logic for PUT/PATCH /settings — a map of key/value pairs.
-// JSON-shaped settings (currently just branding.loginBullets) are
+// JSON-shaped settings (JSON_KEYS) are
 // re-serialized so callers can pass either a JS array or a JSON string.
 // Integration secrets (the calendar OAuth apps) need an Owner (user decision
 // 2026-10-11): they decide where users' calendar tokens go.

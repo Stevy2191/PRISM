@@ -11,9 +11,8 @@ import PasskeyButton from '../components/signin/PasskeyButton';
 import NewPasskey from '../components/signin/NewPasskey';
 import { askForPasskey, createPasskey, passkeysWorkHere } from '../components/signin/passkeys';
 import RecoveryCodes from '../components/signin/RecoveryCodes';
-import ServiceConsolePanel from '../components/ServiceConsolePanel';
+import SignInBoard from '../components/splitflap/SignInBoard';
 
-const DEFAULT_BULLETS = ['Ticket & project tracking', 'Time logging & reports', 'AD & local auth', 'API access'];
 const TITLES = { code: 'Second step', setup: 'Set up your second step', passkey: 'Create a passkey', recovery: 'Save your recovery codes' };
 const startAuthenticator = () => api.post('/auth/login/authenticator').then((r) => r.data);
 
@@ -119,17 +118,16 @@ export default function Login() {
 
   const wordmark = settings.appName || settings.branding?.appName || 'PRISM';
   const tagline = settings.branding?.tagline || 'Project & Request Integrated Service Manager';
-  const bullets = settings.branding?.loginBullets?.length ? settings.branding.loginBullets : DEFAULT_BULLETS;
 
   return (
-    <div className="flex min-h-screen flex-col md:flex-row" style={{ backgroundColor: 'var(--color-bg)' }}>
-      {/* The service console (brand, bullet points, tagline). */}
-      <ServiceConsolePanel wordmark={wordmark} logoUrl={settings.logoUrl} tagline={tagline} bullets={bullets} />
+    <div className="relative min-h-screen overflow-hidden" style={{ backgroundColor: 'var(--color-bg)' }}>
+      <SignInBoard name={wordmark} tagline={tagline} />
 
-      {/* Sign-in form */}
-      <main className="flex flex-1 items-start justify-center px-5 py-8 md:items-center md:px-12">
-        <div className="w-full max-w-[380px]">
-          <h1 className="mb-6 text-[28px] font-semibold tracking-tight text-navy-900">{TITLES[step] || `Sign in to ${wordmark}`}</h1>
+      <main className="flap-page relative flex min-h-screen flex-col items-center justify-center px-5 pt-8">
+        <h1 className="sr-only">{`Sign in to ${wordmark}`}</h1>
+        <div className="card w-full max-w-[400px] rounded-[14px] p-6">
+          {settings.logoUrl && <img src={settings.logoUrl} alt="" className="mb-5 h-10 max-w-full object-contain" />}
+          {TITLES[step] && <h2 className="mb-5 text-xl font-semibold tracking-tight text-navy-900">{TITLES[step]}</h2>}
 
           {step === 'code' && <CodeForm onSubmit={submitCode} methods={methods} onPasskey={passkeys ? passkeyAsSecondStep : null} />}
           {step === 'setup' && (

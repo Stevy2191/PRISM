@@ -43,8 +43,6 @@ export default function CompanyProfile({ embedded = false, onSaved = null }) {
   const { settings, refresh } = useSettings();
   const [form, setForm] = useState(null);
   const [snapshot, setSnapshot] = useState(null);
-  const [bullets, setBullets] = useState([]);
-  const [newBullet, setNewBullet] = useState('');
   const [error, setError] = useState('');
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -61,19 +59,15 @@ export default function CompanyProfile({ embedded = false, onSaved = null }) {
     api.get('/settings').then(({ data }) => {
       const s = data.settings;
       const f = Object.fromEntries(KEYS.map((k) => [k, s[k] || DEFAULTS[k] || '']));
-      let b = [];
-      try { b = JSON.parse(s['branding.loginBullets'] || '[]'); } catch { b = []; }
       setForm(f);
-      setBullets(b);
-      setSnapshot({ f, b });
+      setSnapshot(f);
     }).catch((err) => setError(errMessage(err)));
   }, []);
 
   if (!form) return error ? <div className="rounded-md bg-red-50 p-4 text-red-700">{error}</div> : <Spinner />;
 
-  const dirty = isDirty({ f: form, b: bullets }, snapshot) || code !== savedCode;
+  const dirty = isDirty(form, snapshot) || code !== savedCode;
   const set = (k) => (e) => { setSaved(false); setForm((f) => ({ ...f, [k]: e.target.value })); };
-  const setList = (next) => { setSaved(false); setBullets(next); };
 
   const save = async (e) => {
     e.preventDefault();
@@ -84,9 +78,9 @@ export default function CompanyProfile({ embedded = false, onSaved = null }) {
         await api.patch(`/companies/${internalId}`, { code });
         setSavedCode(code);
       }
-      await api.patch('/settings', { settings: { ...form, 'branding.loginBullets': JSON.stringify(bullets) } });
+      await api.patch('/settings', { settings: form });
       await refresh();
-      setSnapshot({ f: form, b: bullets });
+      setSnapshot(form);
       setSaved(true);
       if (onSaved) onSaved();
     } catch (err) {
@@ -108,14 +102,6 @@ export default function CompanyProfile({ embedded = false, onSaved = null }) {
   const remove = (path) => async () => {
     try { await api.delete(path); await refresh(); } catch (err) { setError(errMessage(err)); }
   };
-  const move = (i, dir) => {
-    const next = [...bullets];
-    const t = i + dir;
-    if (t < 0 || t >= next.length) return;
-    [next[i], next[t]] = [next[t], next[i]];
-    setList(next);
-  };
-
   const Frame = embedded ? 'div' : SettingsPage;
   return (
     <Frame {...(embedded ? { className: 'max-w-3xl space-y-5' } : {})}>
@@ -155,24 +141,6 @@ export default function CompanyProfile({ embedded = false, onSaved = null }) {
           <SettingsPanel title="Login page">
             <SettingsRow label="Login page tagline" htmlFor="tagline">
               <input id="tagline" className="input" value={form['branding.tagline']} onChange={set('branding.tagline')} />
-            </SettingsRow>
-            <SettingsRow label="Bullet points" help="Shown beside the sign-in form.">
-              <ul className="mb-2 space-y-1.5">
-                {bullets.map((b, i) => (
-                  <li key={`${b}-${i}`} className="flex items-center gap-2 rounded border border-navy-200 px-2 py-1.5">
-                    <span className="min-w-0 flex-1 text-sm text-navy-800">{b}</span>
-                    <button type="button" aria-label={`Move "${b}" up`} onClick={() => move(i, -1)} disabled={i === 0} className="text-navy-400 disabled:opacity-30">↑</button>
-                    <button type="button" aria-label={`Move "${b}" down`} onClick={() => move(i, 1)} disabled={i === bullets.length - 1} className="text-navy-400 disabled:opacity-30">↓</button>
-                    <button type="button" aria-label={`Remove "${b}"`} onClick={() => setList(bullets.filter((_, j) => j !== i))} className="text-red-500">✕</button>
-                  </li>
-                ))}
-              </ul>
-              <div className="flex gap-2">
-                <input className="input" aria-label="New bullet point" value={newBullet} placeholder="Add a bullet point…"
-                  onChange={(e) => setNewBullet(e.target.value)}
-                  onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (newBullet.trim()) { setList([...bullets, newBullet.trim()]); setNewBullet(''); } } }} />
-                <button type="button" className="btn-secondary" onClick={() => { if (newBullet.trim()) { setList([...bullets, newBullet.trim()]); setNewBullet(''); } }}>Add</button>
-              </div>
             </SettingsRow>
           </SettingsPanel>
         </fieldset>
