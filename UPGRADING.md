@@ -118,6 +118,15 @@ department than their own, check after updating that they still have the access
 you want. Someone who hands out department roles needs the same access in that
 department.
 
+**Portal sign-in.** Portal accounts now lock for 15 minutes after 10 wrong
+passwords in a row, like staff accounts. A "forgot password" link opens the
+account again at once. Setting a password ends every other portal link the
+person still has, including an older invite. Signing in to PRISM now takes the
+same time whether or not the username exists.
+
+**Database:** migration 126 (failed sign-ins and the lock on contacts; ends the
+unused invites of people who already have a password).
+
 **Money, step 3: agreements, invoicing, payments and timesheets (Phase 3).**
 Everything here except timesheets shows only while **Customer billing** is on
 (Settings › Money; Owners turn it on). New:

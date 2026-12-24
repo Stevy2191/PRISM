@@ -360,7 +360,8 @@ locked for 15 minutes, wherever the tries came from. The sign-in page only says
 the username or password is wrong, so nobody can find out which accounts exist.
 A right password starts the count over. To unlock someone sooner, set a new
 password under **Settings › People & access › Users** (local accounts). Each
-lock is in the audit log as `auth.lockout`. While a directory account is
+lock is in the audit log as `auth.lockout`. Portal accounts lock the same way
+(`portal.lockout`); a "forgot password" link opens one again at once. While a directory account is
 locked, PRISM doesn't try its password against Active Directory either. Single
 sign-on isn't affected.
 

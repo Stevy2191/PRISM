@@ -50,6 +50,10 @@ module.exports = (sequelize) => {
       // bcrypt hash for a password sign-in. Hidden by the default scope and
       // toJSON: read it only through Contact.scope('withPassword').
       passwordHash: { type: DataTypes.STRING(255), allowNull: true },
+      // Wrong portal passwords in a row, and the lock they lead to
+      // (services/loginLockout.js). Hidden like the hash.
+      failedLogins: { type: DataTypes.INTEGER, allowNull: false, defaultValue: 0 },
+      lockedUntil: { type: DataTypes.DATE, allowNull: true },
       portalLastSignInAt: { type: DataTypes.DATE, allowNull: true },
       // Microsoft 365 (7b): the person's Entra object id, unique within the
       // company. Set means they sign in with Microsoft, never a password.
@@ -70,7 +74,7 @@ module.exports = (sequelize) => {
       modelName: 'Contact',
       tableName: 'Contacts',
       timestamps: true,
-      defaultScope: { attributes: { exclude: ['passwordHash'] } },
+      defaultScope: { attributes: { exclude: ['passwordHash', 'failedLogins', 'lockedUntil'] } },
       scopes: { withPassword: {} },
       indexes: [{ unique: true, fields: ['companyId', 'msObjectId'], name: 'contacts_company_ms_object' }],
     }
@@ -80,6 +84,8 @@ module.exports = (sequelize) => {
   Contact.prototype.toJSON = function toJSON() {
     const values = { ...this.get({ plain: true }) };
     delete values.passwordHash;
+    delete values.failedLogins;
+    delete values.lockedUntil;
     return values;
   };
 

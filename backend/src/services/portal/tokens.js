@@ -50,6 +50,10 @@ async function consumePortalToken(token, kind) {
   return contact;
 }
 
+// Every unused link of a contact stops working.
+const endPortalTokens = (contactId) => PortalToken.update({ usedAt: new Date() }, { where: { contactId, usedAt: null } });
+
 module.exports = {
+  endPortalTokens,
   issuePortalToken, consumePortalToken, findUsableToken, hashToken, TOKEN_LIFETIME_MS, TOKEN_INVALID: invalid,
 };

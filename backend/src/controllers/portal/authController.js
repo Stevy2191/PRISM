@@ -9,6 +9,8 @@ const bcrypt = require('bcryptjs');
 const { Contact, Company } = require('../../models');
 const { ApiError, asyncHandler } = require('../../middleware/error');
 const { writeAudit } = require('../../middleware/audit');
+const { checkPassword } = require('../../utils/passwordCheck');
+const { isLocked, recordFailedLogin, clearFailedLogins } = require('../../services/loginLockout');
 const { validatePassword, describeProblems } = require('../../utils/passwordPolicy');
 const { getAllSettings, getPortalMicrosoftApp } = require('../settingsController');
 const {
@@ -16,7 +18,9 @@ const {
 } = require('../../middleware/portalAuth');
 const { findBySlug, portalOpen, impliedCompany } = require('../../services/portal/company');
 const { TOKEN_INVALID } = require('../../services/portal/tokens');
-const { issuePortalToken, consumePortalToken, findUsableToken } = require('../../services/portal/tokens');
+const {
+  issuePortalToken, consumePortalToken, findUsableToken, endPortalTokens,
+} = require('../../services/portal/tokens');
 const { sendPortalLink } = require('../../services/portal/portalMail');
 const { signInMethod } = require('../../services/portal/signInMethod');
 const { destroyPortalSessions } = require('../../services/portal/sessions');
@@ -26,9 +30,6 @@ const {
 const { isCompanyAdmin, adminDepartmentIds } = require('../../services/portal/scope');
 const { moneyConfig } = require('../../services/money/config');
 
-// Compared against when there's no contact or no hash, so a wrong email
-// costs the same bcrypt time as a wrong password.
-const DUMMY_HASH = '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva';
 const BCRYPT_COST = 12;
 
 const displayName = (c) => c.displayName || [c.firstName, c.lastName].filter(Boolean).join(' ') || c.email || '';
@@ -102,9 +103,14 @@ const login = asyncHandler(async (req, res) => {
   // company's contact costs and answers the same as an unknown email.
   const found = await Contact.scope('withPassword').findOne({ where: { email } });
   const contact = found && found.companyId === req.portalCompany.id ? found : null;
-  const ok = await bcrypt.compare(password, (contact && contact.passwordHash) || DUMMY_HASH);
+  const ok = await checkPassword(password, contact && contact.passwordHash);
   if (contact && contact.msObjectId) throw useMicrosoft();
-  if (!contact || !contact.passwordHash || !ok) throw new ApiError(401, 'Invalid email or password', 'INVALID_CREDENTIALS');
+  // Someone without a password yet has nothing to guess, so nothing to lock.
+  const locked = !!contact && isLocked(contact);
+  if (contact && contact.passwordHash && !ok && !locked) {
+    await recordFailedLogin(req, contact, (meta) => portalAudit(req, 'portal.lockout', contact.id, meta));
+  }
+  if (!ok || locked) throw new ApiError(401, 'Invalid email or password', 'INVALID_CREDENTIALS');
   // Only after the password verifies, so this can't be used to probe emails.
   if (!mayUsePortal(contact)) throw accessEnded();
 
@@ -132,7 +138,7 @@ async function signIn(req, contact, method, extra = {}) {
   req.session.contactId = contact.id;
   req.session.companyId = contact.companyId;
   Object.assign(req.session, extra);
-  await Contact.update({ portalLastSignInAt: new Date() }, { where: { id: contact.id } });
+  await Contact.update({ portalLastSignInAt: new Date(), ...clearFailedLogins }, { where: { id: contact.id } });
   await portalAudit(req, 'portal.sign_in', contact.id, { method });
   return contactPayload(await loadPortalContact(contact.id));
 }
@@ -154,7 +160,9 @@ async function setPasswordFromLink(req, kind) {
   assertStrongPassword(password, contact);
   await consumePortalToken(token, kind);
   const passwordHash = await bcrypt.hash(password, BCRYPT_COST);
-  await Contact.scope('withPassword').update({ passwordHash }, { where: { id: contact.id } });
+  await Contact.scope('withPassword').update({ passwordHash, ...clearFailedLogins }, { where: { id: contact.id } });
+  // Any other link still in a mailbox, such as an older invite, stops working.
+  await endPortalTokens(contact.id);
   return contact;
 }
 

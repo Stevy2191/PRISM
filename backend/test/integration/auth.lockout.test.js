@@ -6,6 +6,7 @@ jest.mock('../../src/config/ldap', () => ({
   authenticate: jest.fn(),
 }));
 const request = require('supertest');
+const bcrypt = require('bcryptjs');
 const ldap = require('../../src/config/ldap');
 const { resetRateLimits } = require('../../src/middleware/rateLimit');
 const { MAX_FAILED_LOGINS } = require('../../src/services/loginLockout');
@@ -57,6 +58,7 @@ describe('account lockout', () => {
     const minutes = (user.lockedUntil - new Date()) / 60000;
     expect(minutes).toBeGreaterThan(14);
     expect(minutes).toBeLessThanOrEqual(15);
+    expect(await models.AuditLog.count({ where: { action: 'auth.lockout', entityId: user.id } })).toBe(1);
   });
 
   it('starts over after a right password', async () => {
@@ -104,6 +106,27 @@ describe('account lockout', () => {
     await failTimes(MAX_FAILED_LOGINS, 'dana');
     await user.reload();
     expect(user.failedLogins).toBe(0);
+  });
+});
+
+// Counts the password checks rather than timing them.
+describe('the work does not show which accounts exist', () => {
+  let compare;
+  beforeEach(() => { compare = jest.spyOn(bcrypt, 'compare'); });
+  afterEach(() => compare.mockRestore());
+
+  it('an unknown name costs one full password check, like a real one', async () => {
+    await createUser({ username: 'alice', roleName: ROLE.TECHNICIAN });
+    for (const directory of [false, true]) {
+      ldap.isConfigured.mockResolvedValue(directory);
+      ldap.authenticate.mockRejectedValue(Object.assign(new Error('no'), { code: 'INVALID_CREDENTIALS' }));
+      for (const name of ['alice', 'nobody']) {
+        compare.mockClear();
+        const res = await signIn(name, 'WrongPassword!2026'); // eslint-disable-line no-await-in-loop
+        expect([res.status, res.body.code]).toEqual([401, 'INVALID_CREDENTIALS']);
+        expect(compare).toHaveBeenCalledTimes(1);
+      }
+    }
   });
 });
 

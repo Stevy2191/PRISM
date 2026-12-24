@@ -6,6 +6,7 @@ const { ApiError, asyncHandler } = require('../middleware/error');
 const { writeAudit } = require('../middleware/audit');
 const { secureCookieBlocked, SESSION_COOKIE_BLOCKED_MESSAGE } = require('../middleware/sessionCookie');
 const { resolveUserPermissions, hasPermission, contactDepartments } = require('../services/permissionService');
+const { checkPassword } = require('../utils/passwordCheck');
 const { validatePassword, describeProblems } = require('../utils/passwordPolicy');
 const { getAllSettings } = require('./settingsController');
 
@@ -251,9 +252,7 @@ async function loginUnified(req, identifier, password) {
   }
 
   if (localUser) {
-    // Always run bcrypt (even when there is no hash) to avoid timing attacks.
-    const hash = localUser.passwordHash || '$2a$12$invalidinvalidinvalidinvalidinvalidinvalidinvalidinva';
-    const ok = await bcrypt.compare(password, hash);
+    const ok = await checkPassword(password, localUser.passwordHash);
     const locked = isLocked(localUser);
     if (!ok && !locked) await recordFailedLogin(req, localUser);
     if (!ok || locked) {
@@ -268,7 +267,14 @@ async function loginUnified(req, identifier, password) {
     return { user: localUser, method: 'local' };
   }
 
-  // 2. No local account — try AD if it is configured.
+  // 2. No local account — try AD if it is configured. The same password work
+  // runs beside it, so an answer takes as long as for a local account.
+  const [result] = await Promise.allSettled([directoryLogin(req, identifier, password), checkPassword(password, null)]);
+  if (result.status === 'rejected') throw result.reason;
+  return result.value;
+}
+
+async function directoryLogin(req, identifier, password) {
   if (!(await isLdapConfigured())) {
     throw new ApiError(401, 'Invalid username or password', 'INVALID_CREDENTIALS');
   }
